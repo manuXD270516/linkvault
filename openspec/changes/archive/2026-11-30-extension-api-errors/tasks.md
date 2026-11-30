@@ -337,14 +337,21 @@ extensión es la 121; S2).
 
 ## 4. Cierre
 
-- [ ] 4.1 [infra] **Fila 46 al día y ADR-072.** En `docs/design-v0.2.md` §6, la fila 46 pasa de «candidata» a «Estado
+- [x] 4.1 [infra] **Fila 46 al día y ADR-072.** En `docs/design-v0.2.md` §6, la fila 46 pasa de «candidata» a «Estado
   (AAAA-MM-DD): archivado» con el PR cuando se fusione, como las filas 44 y 45. Si Q6 = (a), agregar en ADR-072
   §Consecuencias una línea: «· **Aplicado a la extensión por `extension-api-errors` (fila 46):** intento de refresh
   de 5 s con un reintento inmediato dentro de la ventana, tope de 25 s por vuelo y época de sesión en memoria; el
   plazo de quien espera no aborta el refresh.» Verificar: `grep -n "^| 46 |" docs/design-v0.2.md` muestra el estado
   nuevo; con Q6 = (a), `grep -c "fila 46" docs/adr/ADR-072.md` devuelve `1`.
 
-- [ ] 4.2 [frontend] `pnpm nx affected -t lint,typecheck,test,i18n-check --base=origin/main` verde.
+  Estado (2026-11-30): hecho. Fila 46 en «Estado (2026-11-30): archivado»; el PR se enlaza en un commit aparte.
+  ADR-072 §Consecuencias con la línea de la fila 46 (`grep -c "fila 46"` = 1).
+
+- [x] 4.2 [frontend] `pnpm nx affected -t lint,typecheck,test,i18n-check --base=origin/main` verde.
   `node node_modules/@fission-ai/openspec/bin/openspec.js validate extension-api-errors --strict --no-interactive`
   y `validate --all --strict --no-interactive` verdes. `bash infra/ci/repo-checks.sh` verde. Verificar: las cuatro
   salidas en el «Estado».
+  Estado (2026-11-30): `nx affected -t lint,typecheck,test,i18n-check --base=origin/main` verde (lint, typecheck y
+  test sobre 2 proyectos; `i18n-check` no afectado). `validate extension-api-errors --strict` verde. `validate --all
+  --strict` verde tras sincronizar la spec principal. `repo-checks.sh`: «ok: 5 comprobaciones de repositorio
+  ejecutadas».
