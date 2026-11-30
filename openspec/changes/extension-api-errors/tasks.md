@@ -20,7 +20,7 @@ extensión es la 121; S2).
 
 ## 1. Plazo y clasificación en el fondo
 
-- [ ] 1.1 [frontend] **Plazo y error de transporte (D1, D2).** Primero crear `apps/extension/src/lib/deadline.spec.ts`
+- [x] 1.1 [frontend] **Plazo y error de transporte (D1, D2).** Primero crear `apps/extension/src/lib/deadline.spec.ts`
   con estos casos:
   - «createDeadline aborts its signal at 15000 ms and not at 14999 ms»;
   - «createDeadline dispose clears the timer and leaves no pending timers» (`vi.getTimerCount()` es `0`);
@@ -41,6 +41,8 @@ extensión es la 121; S2).
   Falsación: no limpiar el timer en `dispose()` hace caer el segundo caso; no mirar `signal.aborted` al entrar hace
   caer el quinto; no suscribirse a la promesa en `waitWithin` hace caer el sexto; aceptar un segundo parámetro y
   pasarlo como `cause` hace caer el séptimo. Restaurar.
+
+  Estado (2026-11-30): rojo inicial: deadline.spec.ts caía al importar (Cannot find module './deadline'). Falsación hecha y restaurada: dispose() sin clearTimeout cae el segundo caso (y el de waitWithin que resuelve); sin mirar signal.aborted al entrar cae el quinto (timeout del test); sin suscripción al rechazo en waitWithin cae el sexto; un segundo parámetro cause cae el séptimo (por la aridad del constructor, el test no pasa un segundo argumento). test, typecheck y lint verdes.
 
 - [ ] 1.2 [frontend] **`requestJson` con `signal` y plazo por operación (D1, D2).** Primero agregar a
   `apps/extension/src/lib/api.spec.ts`:

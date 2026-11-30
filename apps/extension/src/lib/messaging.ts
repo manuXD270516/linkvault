@@ -11,6 +11,10 @@ export type ExtensionMessageResult =
   | { ok: true; data?: unknown }
   | { ok: false; error: { status?: number; code?: string; message: string } };
 
+/** Fallos de transporte contra la API: siempre sin `status`. */
+export const API_TIMEOUT = 'timeout';
+export const API_NETWORK_ERROR = 'network_error';
+
 /** Código del fallo cuando el fondo no existe, no responde o responde algo inválido. */
 export const BACKGROUND_UNAVAILABLE = 'background_unavailable';
 
