@@ -128,7 +128,7 @@ El orden es 1.1 → 1.2 → 2.1 → 2.2 → 2.3, con cada commit en verde (`exte
 
 ## 3. Verificación manual (simulación)
 
-- [ ] 3.1 [infra] **Arnés copiado y con modos de fallo (D8).** Copiar `server.mjs`, `stub.js` y `sim.html` de
+- [x] 3.1 [infra] **Arnés copiado y con modos de fallo (D8).** Copiar `server.mjs`, `stub.js` y `sim.html` de
   `openspec/changes/archive/2026-11-27-extension-firefox-background/sim/` a
   `openspec/changes/extension-popup-error/sim/`. La carpeta archivada no se toca: `git status` no la muestra.
   Cambios:
@@ -150,7 +150,12 @@ El orden es 1.1 → 1.2 → 2.1 → 2.2 → 2.3, con cada commit en verde (`exte
   `http://localhost:4310/?bg=none` carga la página y `window.__simLog` registra `sin background.scripts`. Si el
   servidor se arranca, se apaga al terminar.
 
-- [ ] 3.2 [infra] **Recorrido con capturas** en el navegador interno, contra la pila e2e local (`:3100`). Guardar
+  Estado (2026-11-30): arnés copiado a `sim/` (la carpeta archivada no cambia). `sim.html` lleva el `<body>` de la 2.3 y
+  lee `bg`; `?manifest=old` quedó como alias en la misma línea que `bg=none`. `stub.js` suma `bg=late`, `bg=undefined`,
+  `bg=hang`, `__simDropBackground()`, `seed=session` (tokens ficticios) y `storage.local` persistido en
+  `sessionStorage` (`__simReset()` lo vacía). Con `?bg=none`, `__simLog` registra `sin background.scripts`.
+
+- [x] 3.2 [infra] **Recorrido con capturas** en el navegador interno, contra la pila e2e local (`:3100`). Guardar
   las capturas en `openspec/changes/extension-popup-error/sim/`:
   1. `?bg=none`: después de 1 s, más o menos, aparece la vista «La extensión no responde…» con «Reintentar», sin
      login y sin «Un momento…» (`01-fondo-ausente.jpg`). Pulsar «Reintentar»: `__simLog` muestra exactamente 3
@@ -168,6 +173,20 @@ El orden es 1.1 → 1.2 → 2.1 → 2.2 → 2.3, con cada commit en verde (`exte
 
   En ningún paso aparece `UNHANDLED` en `__simLog`. Anotar en el «Estado» la fecha y el resultado de cada paso, sin
   tokens, contraseñas ni correos reales. Según la Q3, condiciona la fusión.
+
+  Estado (2026-11-30), navegador interno del desktop, build de Firefox con `EXTENSION_API_BASE_URL=http://localhost:4310`
+  y pila e2e aislada (`:3100`); cuenta local de prueba creada para la ocasión y credenciales borradas al terminar:
+  1. OK: 3 `GET_SESSION`, vista de error sin login ni «Un momento…». «Reintentar» pulsado dos veces seguidas: botón
+     deshabilitado al instante, exactamente 3 `GET_SESSION` más, misma vista y botón habilitado al final.
+  2. OK: el fondo registra el listener a los 600 ms, tercer intento con éxito y vista de guardado sin pasar por el error.
+  3. OK: 3 intentos con respuesta vacía, vista de error.
+  4. OK: a los 3 s «Un momento…» sigue visible y ninguna vista; a los 9 s, vista de error y el indicador apagado.
+  5. OK: login real, `__simDropBackground()`; «Guardar» muestra el error y queda habilitado; «Cerrar sesión» muestra
+     «No se pudo cerrar la sesión. Inténtalo de nuevo.» y sigue en la vista de guardado.
+  6. OK: sin sesión, `__simDropBackground()` y «Entrar»: botón deshabilitado durante el envío, error del fondo en lugar
+     de «Revisa el correo y la contraseña» y botón habilitado al final.
+  Camino feliz sin regresión: con el fondo vivo, «Guardar» da «Guardado en LinkVault» y «Cerrar sesión» vuelve al login.
+  Ningún paso registró `UNHANDLED` ni `ERROR` en `__simLog`. Capturas `01`-`07` en esta carpeta.
 
 - [ ] 3.3 [infra] **Diferida al owner: prueba en navegadores reales** (H14). El navegador interno no carga
   extensiones unpacked. No condiciona la fusión:
