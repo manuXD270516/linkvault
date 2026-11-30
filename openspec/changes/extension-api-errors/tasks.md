@@ -257,7 +257,7 @@ extensión es la 121; S2).
 
 ## 3. Verificación manual (simulación)
 
-- [ ] 3.1 [infra] **Arnés copiado y con modos de la API (D8).** Copiar `server.mjs`, `stub.js` y `sim.html` de
+- [x] 3.1 [infra] **Arnés copiado y con modos de la API (D8).** Copiar `server.mjs`, `stub.js` y `sim.html` de
   `openspec/changes/archive/2026-11-30-extension-popup-error/sim/` a `openspec/changes/extension-api-errors/sim/`. La
   carpeta archivada no se toca: `git status` no la muestra. En `server.mjs`:
   - agregar `GET /__sim/api?mode=ok|down|hang&status=<n>&delay=<ms>&path=<prefijo>&once=1`, que fija el modo del
@@ -275,7 +275,12 @@ extensión es la 121; S2).
   con `mode=hang&once=1`, la primera petición agota los 3 s y la segunda devuelve `401`. Si el servidor se arranca,
   se apaga al terminar.
 
-- [ ] 3.2 [infra] **Recorrido con capturas** en el navegador interno, contra la pila e2e local (`:3100`), con el build
+  Estado (2026-11-30): hecho. Arnés copiado a `sim/`; la carpeta archivada no cambió. `server.mjs` suma
+  `/__sim/api` con los modos pedidos y la cabecera de uso. `stub.js` suma `tab=<url>` (URL de la pestaña por query) y
+  `__simBreakAccess()` (access token inválido para los pasos 7 y 9). Verificación: `mode=hang` devuelve el modo y
+  `/api/groups` agota los 3 s con `000`; con `mode=hang&once=1`, la primera petición da `000` y la segunda `401`.
+
+- [x] 3.2 [infra] **Recorrido con capturas** en el navegador interno, contra la pila e2e local (`:3100`), con el build
   de Firefox apuntando al proxy (`EXTENSION_API_BASE_URL=http://localhost:4310`) y una cuenta local de prueba creada
   para la ocasión. Guardar las capturas en `openspec/changes/extension-api-errors/sim/`:
   1. `mode=down` y «Entrar»: «No se pudo conectar con LinkVault…», no «Revisa el correo y la contraseña»; «Entrar»
@@ -302,6 +307,24 @@ extensión es la 121; S2).
   En ningún paso aparece `UNHANDLED` en `__simLog`. Anotar en el «Estado» la fecha y el resultado de cada paso, sin
   tokens, contraseñas ni correos reales. Según la Q5, los pasos 1-6, 8 y 9 condicionan la fusión.
 
+  Estado (2026-11-30): hecho en el navegador interno, pila e2e local y build de Firefox contra el proxy; cuenta de
+  prueba local creada para la ocasión y borrada su credencial al terminar. `UNHANDLED` en `__simLog`: 0 en todos los
+  pasos.
+  1. OK: «No se pudo conectar con LinkVault. Revisa tu conexión y vuelve a intentarlo.», «Entrar» habilitado.
+  2. OK: «LinkVault no responde ahora. Inténtalo de nuevo en unos minutos.»
+  3. OK: «Demasiados intentos. Espera unos minutos y vuelve a intentarlo.»
+  4. OK: «No se pudo iniciar sesión. Revisa el correo y la contraseña.», sin regresión.
+  5. OK: «Un momento…» con «Guardar» deshabilitado; a los 15064 ms, «No sabemos si se guardó…» y «Guardar» habilitado.
+  6. OK: a los 15075 ms el mismo texto; con `mode=ok`, «Ya lo tenías guardado aquí».
+  7. OK (opcional): con el refresh colgado, «No sabemos si se guardó…» a los 10158 ms y no a los 15 s: el `401` llega
+     enseguida, así que los dos intentos de 5 s vencen antes que el plazo de la operación (D4, comportamiento
+     esperado; el texto de la tarea suponía el orden de los tests). Con `mode=ok`, refresh nuevo `200` y `201`.
+  8. OK: vista de login al instante y, al reabrir, sin sesión (almacenamiento vacío).
+  9. OK: «Guardado en LinkVault» a los 5263 ms. Log de la API: refresh `200` (rotación, respuesta retenida por el
+     proxy), a los 5 s «Refresh token reissued after a lost rotation response (… reissueCount=1)» con `200`, y
+     `/api/links` `201`; sin reuso ni revocación. Al reabrir el popup la sesión sigue viva («Ya lo tenías guardado
+     aquí»).
+
 - [ ] 3.3 [infra] **Diferida al owner: prueba en navegadores reales.** El navegador interno no carga extensiones
   unpacked. No condiciona la fusión:
   - Chrome con `dist/apps/extension` unpacked y la API local parada: «Entrar» muestra el texto de conexión;
@@ -309,6 +332,8 @@ extensión es la 121; S2).
 
   Anotar en el «Estado» la versión del navegador, la fecha y el resultado, sin credenciales. Si se archiva sin hacer,
   queda marcada como diferida en el archivo, igual que la 3.3 de la fila 45.
+
+  Estado (2026-11-30): diferida al owner, no condiciona la fusión.
 
 ## 4. Cierre
 
