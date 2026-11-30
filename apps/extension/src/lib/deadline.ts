@@ -9,10 +9,24 @@ export interface Deadline {
   dispose(): void;
 }
 
-/** Plazo con `setTimeout` (controlable con timers falsos; no usa `AbortSignal.timeout`). */
-export function createDeadline(ms: number): Deadline {
+/**
+ * Plazo con `setTimeout` (controlable con timers falsos; no usa `AbortSignal.timeout`). Con `parent`,
+ * un abort del padre aborta también esta señal (sin `AbortSignal.any`, que Firefox 121-123 no tiene)
+ * pero `expired()` sigue diciendo solo si venció el plazo propio. `dispose()` quita el listener.
+ */
+export function createDeadline(ms: number, parent?: AbortSignal): Deadline {
   const controller = new AbortController();
   let timedOut = false;
+  const forward = (): void => {
+    controller.abort();
+  };
+  if (parent !== undefined) {
+    if (parent.aborted) {
+      controller.abort();
+    } else {
+      parent.addEventListener('abort', forward);
+    }
+  }
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -20,7 +34,10 @@ export function createDeadline(ms: number): Deadline {
   return {
     signal: controller.signal,
     expired: () => timedOut,
-    dispose: () => clearTimeout(timer),
+    dispose: () => {
+      clearTimeout(timer);
+      parent?.removeEventListener('abort', forward);
+    },
   };
 }
 

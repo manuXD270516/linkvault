@@ -111,3 +111,115 @@ function deferred<T>(): {
   });
   return { promise, resolve };
 }
+
+const isStatus409 = (error: unknown): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  'status' in error &&
+  (error as { status: number }).status === 409;
+
+const isTimeoutError = (error: unknown): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  'code' in error &&
+  (error as { code: string }).code === 'timeout';
+
+describe('refreshWithRetries with timeouts and an expiring flight', () => {
+  function policyWith(waits: number[], delaysMs: readonly number[] = [250, 500, 1000]): RefreshRetryPolicy {
+    return {
+      delaysMs,
+      jitterRatio: 0.5,
+      random: () => 0.5,
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    };
+  }
+
+  it('refreshWithRetries retries a timeout once with no delay and then gives up', async () => {
+    const waits: number[] = [];
+    const refreshOnce = vi.fn(async () => {
+      throw { code: 'timeout' };
+    });
+    const onRetriesExhausted = vi.fn(async () => undefined);
+
+    await expect(
+      refreshWithRetries({
+        refreshOnce,
+        isConflict: isStatus409,
+        isTimeout: isTimeoutError,
+        policy: policyWith(waits),
+        onRetriesExhausted,
+      }),
+    ).rejects.toEqual({ code: 'timeout' });
+
+    expect(refreshOnce).toHaveBeenCalledTimes(2);
+    expect(waits).toEqual([]);
+    expect(onRetriesExhausted).not.toHaveBeenCalled();
+  });
+
+  it('refreshWithRetries keeps separate counters for timeout and 409', async () => {
+    const waits: number[] = [];
+    const refreshOnce = vi
+      .fn()
+      .mockRejectedValueOnce({ code: 'timeout' })
+      .mockRejectedValueOnce({ status: 409 })
+      .mockRejectedValueOnce({ status: 409 })
+      .mockRejectedValueOnce({ status: 409 })
+      .mockResolvedValueOnce('token');
+
+    await expect(
+      refreshWithRetries({
+        refreshOnce,
+        isConflict: isStatus409,
+        isTimeout: isTimeoutError,
+        policy: policyWith(waits),
+      }),
+    ).resolves.toBe('token');
+
+    expect(refreshOnce).toHaveBeenCalledTimes(5);
+    expect(waits).toEqual([250, 500, 1000]);
+  });
+
+  it('refreshWithRetries stops before an attempt and after a 409 sleep once the flight expired', async () => {
+    // Antes del primer intento.
+    const never = vi.fn(async () => 'token');
+    await expect(
+      refreshWithRetries({
+        refreshOnce: never,
+        isConflict: isStatus409,
+        isTimeout: isTimeoutError,
+        policy: policyWith([]),
+        expired: () => true,
+      }),
+    ).rejects.toMatchObject({ code: 'timeout' });
+    expect(never).not.toHaveBeenCalled();
+
+    // Después del sleep de un 409: no hay otro intento ni onRetriesExhausted.
+    let expired = false;
+    const refreshOnce = vi.fn(async () => {
+      throw { status: 409 };
+    });
+    const onRetriesExhausted = vi.fn(async () => undefined);
+    const policy: RefreshRetryPolicy = {
+      delaysMs: [250, 500, 1000],
+      jitterRatio: 0,
+      random: () => 0.5,
+      sleep: async () => {
+        expired = true;
+      },
+    };
+    await expect(
+      refreshWithRetries({
+        refreshOnce,
+        isConflict: isStatus409,
+        isTimeout: isTimeoutError,
+        policy,
+        onRetriesExhausted,
+        expired: () => expired,
+      }),
+    ).rejects.toMatchObject({ code: 'timeout' });
+    expect(refreshOnce).toHaveBeenCalledTimes(1);
+    expect(onRetriesExhausted).not.toHaveBeenCalled();
+  });
+});

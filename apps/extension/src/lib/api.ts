@@ -1,11 +1,7 @@
 import { apiUrl } from './config';
 import { CSRF_HEADER_VALUE, csrfHeaders } from './csrf';
-import { createDeadline, type Deadline } from './deadline';
-import {
-  createSingleFlight,
-  refreshWithRetries,
-  type RefreshRetryPolicy,
-} from './refresh';
+import { createDeadline, waitWithin, type Deadline } from './deadline';
+import { refreshWithRetries, type RefreshRetryPolicy } from './refresh';
 import {
   clearSession,
   readSession,
@@ -20,6 +16,12 @@ export { ApiTransportError };
 
 /** Plazo de cada operación del fondo que llama a la API (D1). */
 export const API_OPERATION_TIMEOUT_MS = 15_000;
+
+/** Plazo de cada intento de refresh; el reintento inmediato cae dentro de la ventana de ADR-072. */
+export const REFRESH_ATTEMPT_TIMEOUT_MS = 5_000;
+
+/** Fin duro del refresh entero (todos sus intentos y esperas de `409`). */
+export const REFRESH_FLIGHT_TIMEOUT_MS = 25_000;
 
 /** Respuesta de login/refresh de extensión (tokens en body; sin cookie). */
 export interface ExtensionAuthResponse {
@@ -50,6 +52,10 @@ export class ApiHttpError extends Error {
   }
 }
 
+export function isTransportTimeout(error: unknown): boolean {
+  return error instanceof ApiTransportError && error.code === 'timeout';
+}
+
 export function isRefreshConflict(error: unknown): boolean {
   return error instanceof ApiHttpError && error.status === 409 && error.code === 'refresh_conflict';
 }
@@ -72,6 +78,11 @@ export function sessionFromAuthResponse(
 
 type FetchLike = typeof fetch;
 
+interface RefreshFlight {
+  readonly controller: AbortController;
+  readonly promise: Promise<ExtensionSession>;
+}
+
 export interface ExtensionApiDeps {
   fetch?: FetchLike;
   retryPolicy?: RefreshRetryPolicy;
@@ -83,18 +94,13 @@ export interface ExtensionApiDeps {
  */
 export class ExtensionApi {
   private readonly fetchFn: FetchLike;
-  private readonly runRefresh: () => Promise<ExtensionSession>;
+  private readonly retryPolicy: RefreshRetryPolicy | undefined;
+  /** Refresh en vuelo (mutex single-flight); `null` si no hay ninguno. */
+  private flight: RefreshFlight | null = null;
 
   constructor(deps: ExtensionApiDeps = {}) {
     this.fetchFn = deps.fetch ?? fetch.bind(globalThis);
-    this.runRefresh = createSingleFlight(() =>
-      refreshWithRetries({
-        refreshOnce: () => this.refreshOnce(),
-        isConflict: isRefreshConflict,
-        policy: deps.retryPolicy,
-        onRetriesExhausted: () => clearSession(),
-      }),
-    );
+    this.retryPolicy = deps.retryPolicy;
   }
 
   async login(email: string, password: string): Promise<ExtensionSession> {
@@ -130,9 +136,14 @@ export class ExtensionApi {
     }
   }
 
-  /** Refresh single-flight + reintentos 409. */
-  refresh(): Promise<ExtensionSession> {
-    return this.runRefresh();
+  /** Refresh single-flight + reintentos 409; espera como mucho el plazo de la operación. */
+  async refresh(): Promise<ExtensionSession> {
+    const deadline = createDeadline(API_OPERATION_TIMEOUT_MS);
+    try {
+      return await waitWithin(this.runRefresh(), deadline);
+    } finally {
+      deadline.dispose();
+    }
   }
 
   async listGroups(): Promise<GroupListItem[]> {
@@ -165,19 +176,64 @@ export class ExtensionApi {
     }
   }
 
-  private async refreshOnce(): Promise<ExtensionSession> {
-    const session = await readSession();
-    if (session === null) {
-      throw new ApiHttpError(401, 'invalid_refresh', 'No session');
+  /**
+   * Abre el vuelo de refresh, o devuelve el que ya está abierto. El vuelo tiene su propio tope y no
+   * recibe nunca el plazo de quien lo espera: si esa operación vence, deja de esperar y el refresh sigue.
+   */
+  private runRefresh(): Promise<ExtensionSession> {
+    if (this.flight !== null) {
+      return this.flight.promise;
     }
-    const body = await this.postJson<ExtensionAuthResponse>(
-      '/api/auth/extension/refresh',
-      { refreshToken: session.refreshToken },
-      { csrf: true },
-    );
-    const next = sessionFromAuthResponse(body);
-    await writeSession(next);
-    return next;
+    const controller = new AbortController();
+    const cap = setTimeout(() => controller.abort('cap'), REFRESH_FLIGHT_TIMEOUT_MS);
+    const flight: RefreshFlight = {
+      controller,
+      promise: refreshWithRetries({
+        refreshOnce: () => this.refreshOnce(controller.signal),
+        isConflict: isRefreshConflict,
+        isTimeout: isTransportTimeout,
+        expired: () => controller.signal.aborted,
+        policy: this.retryPolicy,
+        onRetriesExhausted: () => clearSession(),
+      }).finally(() => {
+        clearTimeout(cap);
+        if (this.flight === flight) {
+          this.flight = null;
+        }
+      }),
+    };
+    this.flight = flight;
+    return flight.promise;
+  }
+
+  private async refreshOnce(flightSignal: AbortSignal): Promise<ExtensionSession> {
+    const deadline = createDeadline(REFRESH_ATTEMPT_TIMEOUT_MS, flightSignal);
+    try {
+      const session = await readSession();
+      if (session === null) {
+        throw new ApiHttpError(401, 'invalid_refresh', 'No session');
+      }
+      const body = await this.postJson<ExtensionAuthResponse>(
+        '/api/auth/extension/refresh',
+        { refreshToken: session.refreshToken },
+        { csrf: true, deadline },
+      );
+      const next = sessionFromAuthResponse(body);
+      // Pasado el tope no se escribe nada; la comprobación y la escritura van en el mismo tick.
+      if (flightSignal.aborted) {
+        throw new ApiTransportError('timeout');
+      }
+      await writeSession(next);
+      return next;
+    } catch (error: unknown) {
+      // Un abort del vuelo manda sobre cualquier otra clasificación del intento.
+      if (flightSignal.aborted) {
+        throw new ApiTransportError('timeout');
+      }
+      throw error;
+    } finally {
+      deadline.dispose();
+    }
   }
 
   private async authorizedJson<T>(
@@ -202,7 +258,10 @@ export class ExtensionApi {
           error instanceof ApiHttpError &&
           error.status === 401
         ) {
-          await this.refresh();
+          if (deadline.expired()) {
+            throw new ApiTransportError('timeout');
+          }
+          await waitWithin(this.runRefresh(), deadline);
           return attempt(true);
         }
         throw error;
