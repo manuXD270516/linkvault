@@ -245,13 +245,15 @@ extensión es la 121; S2).
 
   Estado (2026-11-30): rojo inicial: «every ACTION_MESSAGE_KEYS entry exists with a non empty message in es and en» caía por las seis claves faltantes. Al agregar las claves solo a `es` cayó la paridad existente («es and en locales define the same keys with non empty messages») además del caso nuevo; recién al agregarlas a `en` pasó todo. Textos exactos de D7, cada clave con su `description`. Falsación hecha y restaurada: borrar `saveUnconfirmed` de los dos idiomas deja verde la paridad y cae solo el caso nuevo. test, typecheck y lint verdes.
 
-- [ ] 2.3 [frontend] **Popup sin cambios o con el mínimo (D6).** Comprobar que `src/popup/popup.ts` compila con el
+- [x] 2.3 [frontend] **Popup sin cambios o con el mínimo (D6).** Comprobar que `src/popup/popup.ts` compila con el
   `ActionMessageKey` ampliado y que los tres handlers pasan a `mapActionError` el fallo con `code` y `status`
   (`result.error` en login y logout; el `Error` de `bridge.saveLink` en guardar). Si algo no encaja, el cambio se
   limita a pasar el fallo. Ningún `textContent` recibe un `error.message`. Verificar: `extension:typecheck`,
   `extension:lint`, `extension:test`, `extension:build` y `extension:build-firefox` verdes; `git diff --stat
   origin/main -- apps/extension/src/popup` vacío o limitado a ese ajuste;
   `grep -n "error.message\|\.message" apps/extension/src/popup/popup.ts` sin asignaciones al DOM.
+
+  Estado (2026-11-30): sin cambios en `src/popup/popup.ts`: compila con el `ActionMessageKey` ampliado y los tres handlers ya pasan a `mapActionError` el fallo con `code` y `status` (`result.error` en login y logout; el `Error` de `bridge.saveLink` en guardar). `git diff --stat c9a859ad..HEAD -- apps/extension/src/popup` (los commits de este change) vacío. Ojo: `git diff --stat origin/main -- apps/extension/src/popup` NO sale vacío porque la rama ya trae el cableado de la fila 45 (PR #104, anterior a este change y todavía sin fusionar en `origin/main`); no es un cambio de esta tanda. `grep -n "\.message" popup.ts` sin resultados: ningún `textContent` recibe un `error.message` (solo `t(clave)`). extension:test (118), typecheck, lint, build y build-firefox verdes. Las capturas y el recorrido quedan para la 3.x.
 
 ## 3. Verificación manual (simulación)
 
