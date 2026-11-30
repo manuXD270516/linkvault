@@ -185,7 +185,7 @@ extensión es la 121; S2).
 
   Estado (2026-11-30): rojo inicial sobre el código de la 1.4: caían 4 de los 6 casos (el primero, el del token del vuelo previo —«a previous-epoch flight never sends…»—, el de «every attempt…» y el de S4 «a logout between opening a flight and reading its token…»); «409 exhaustion of a previous-epoch flight…» y la mitad `epoch` de S3 («a flight aborted by an epoch change rejects session_replaced and not timeout», agregada aquí, ver 1.3) ya pasaban sobre el código de la 1.4 porque la 1.4 traduce por época al rechazar. Falsación hecha y restaurada: releer `readSession()` en cada intento cae «every attempt…»; registrar el vuelo después de un `await` (época y `AbortController` no síncronos) cae el de S4; no abortar el vuelo en `logout` cae el primero, la mitad `epoch` de S3 y el de S4. Desvío: quitar la comprobación de época de `onRetriesExhausted` NO cae el tercero. Con el abort de `login`/`logout`, un vuelo de otra época siempre sale por la traducción del abort antes de llegar a `onRetriesExhausted`, así que esa guarda queda como defensa en profundidad sin camino que la ejercite desde un test. `refreshOnce` ya no lee la sesión: el vuelo la lee una vez (`executeFlight`) y no envía nada si ya está abortado. test, typecheck y lint verdes.
 
-- [ ] 1.6 [frontend] **`toMessageFailure` en `lib/` (D3).** Primero crear
+- [x] 1.6 [frontend] **`toMessageFailure` en `lib/` (D3).** Primero crear
   `apps/extension/src/lib/message-failure.spec.ts`:
   - «toMessageFailure keeps status, code and message of an ApiHttpError»;
   - «toMessageFailure maps ApiTransportError timeout and network_error to their code without status»;
@@ -201,6 +201,8 @@ extensión es la 121; S2).
   `extension:build-firefox` verdes; `grep -n "function toFailure" apps/extension/src/background/service-worker.ts`
   sin resultados. Falsación: copiar `error.message` en el caso genérico hace caer el tercero; agregar `status: 0` a
   los fallos de transporte hace caer el segundo. Restaurar.
+
+  Estado (2026-11-30): rojo inicial: `message-failure.spec.ts` caía al importar (Cannot find module './message-failure'). El caso nuevo de `messaging.spec.ts` pasó desde el inicio (es un guardia: `normalizeBackgroundResult` ya dejaba pasar `code` string sin `status`; no cae sobre código sin cambios, como anticipa D3). Falsación hecha y restaurada: copiar `error.message` en el caso genérico cae el cuarto caso (el tercero de la tarea, «any other error»); agregar `status: 0` a los fallos de transporte cae el segundo y el de `SessionReplacedError`. `grep -n "function toFailure"` en el service worker sin resultados. test, typecheck, lint, build y build-firefox verdes.
 
 ## 2. Textos en el popup
 
