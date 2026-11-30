@@ -158,7 +158,7 @@ extensión es la 121; S2).
 
   Estado (2026-11-30): rojo del paso 1: «a 401 invalid_refresh from the refresh clears the stored session» caía sobre el código de la 1.3 (la sesión seguía guardada); tras implementar el `clearSession()` pasó. Rojo del paso 2 sobre el código del paso 1: caían 5 de los 6 casos (el de login fallido pasa sobre el código sin época, porque no hay nada que subir; es un guardia que solo cae al romper a propósito, ver falsación). Falsación hecha y restaurada: quitar el `clearSession()` ante 401 cae el caso del paso 1; no subir la época en `logout` cae «after logout» y «discarded by epoch»; no indexar el vuelo por época cae «does not reuse the flight»; quitar la comprobación de época del `clearSession()` cae «does not clear a session replaced by a login»; subir la época antes del POST del login cae «a failed login neither bumps the epoch…». `SessionReplacedError` (`transport-error.ts`) y `SESSION_REPLACED` (`messaging.ts`) quedan creados. Comparación de época y `clearSession`/`writeSession` en el mismo tick. test, typecheck y lint verdes.
 
-- [ ] 1.5 [frontend] **Login y logout abortan el vuelo; un solo token por vuelo (D4, R1).** Primero agregar a
+- [x] 1.5 [frontend] **Login y logout abortan el vuelo; un solo token por vuelo (D4, R1).** Primero agregar a
   `api.spec.ts`:
   - «logout aborts the refresh flight in progress». El `signal` del intento queda abortado y el vuelo rechaza con
     `session_replaced`;
@@ -182,6 +182,8 @@ extensión es la 121; S2).
   - no abortar el vuelo en `logout` hace caer el primero.
 
   Restaurar.
+
+  Estado (2026-11-30): rojo inicial sobre el código de la 1.4: caían 4 de los 6 casos (el primero, el del token del vuelo previo —«a previous-epoch flight never sends…»—, el de «every attempt…» y el de S4 «a logout between opening a flight and reading its token…»); «409 exhaustion of a previous-epoch flight…» y la mitad `epoch` de S3 («a flight aborted by an epoch change rejects session_replaced and not timeout», agregada aquí, ver 1.3) ya pasaban sobre el código de la 1.4 porque la 1.4 traduce por época al rechazar. Falsación hecha y restaurada: releer `readSession()` en cada intento cae «every attempt…»; registrar el vuelo después de un `await` (época y `AbortController` no síncronos) cae el de S4; no abortar el vuelo en `logout` cae el primero, la mitad `epoch` de S3 y el de S4. Desvío: quitar la comprobación de época de `onRetriesExhausted` NO cae el tercero. Con el abort de `login`/`logout`, un vuelo de otra época siempre sale por la traducción del abort antes de llegar a `onRetriesExhausted`, así que esa guarda queda como defensa en profundidad sin camino que la ejercite desde un test. `refreshOnce` ya no lee la sesión: el vuelo la lee una vez (`executeFlight`) y no envía nada si ya está abortado. test, typecheck y lint verdes.
 
 - [ ] 1.6 [frontend] **`toMessageFailure` en `lib/` (D3).** Primero crear
   `apps/extension/src/lib/message-failure.spec.ts`:

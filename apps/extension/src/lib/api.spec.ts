@@ -10,7 +10,7 @@ import {
   sessionFromAuthResponse,
 } from './api';
 import type { RefreshRetryPolicy } from './refresh';
-import { readSession } from './storage';
+import { readSession, writeSession } from './storage';
 import { SessionReplacedError } from './transport-error';
 import type { ExtensionSession } from './storage';
 
@@ -357,6 +357,7 @@ describe('ExtensionApi operation deadline', () => {
 type Call = { url: string; init: RequestInit | undefined; at: number };
 
 const isRefreshUrl = (url: string): boolean => url.includes('/api/auth/extension/refresh');
+const isLoginUrl = (url: string): boolean => url.includes('/api/auth/extension/login');
 
 function after(ms: number, make: () => Response): Promise<Response> {
   return new Promise<Response>((resolve) => {
@@ -859,5 +860,146 @@ describe('ExtensionApi refresh rejections and session epoch', () => {
     expect(error).toBeInstanceOf(SessionReplacedError);
     expect(error).toMatchObject({ code: 'session_replaced' });
     expect('status' in (error as object)).toBe(false);
+  });
+});
+
+describe('ExtensionApi login and logout abort the refresh flight', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const noContent = (): Promise<Response> => Promise.resolve(new Response(null, { status: 204 }));
+
+  it('logout aborts the refresh flight in progress', async () => {
+    vi.useFakeTimers();
+    const { fetchFn, calls } = scriptedFetch((url) => (isRefreshUrl(url) ? null : noContent()));
+    const api = new ExtensionApi({ fetch: fetchFn });
+    stubStorage(signedIn);
+
+    const refreshed = api.refresh().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(10);
+    const attemptSignal = calls.find((call) => isRefreshUrl(call.url))?.init?.signal;
+    expect(attemptSignal?.aborted).toBe(false);
+
+    await api.logout();
+
+    expect(attemptSignal?.aborted).toBe(true);
+    const error = await refreshed;
+    expect(error).toBeInstanceOf(SessionReplacedError);
+    expect(calls.filter((call) => isRefreshUrl(call.url))).toHaveLength(1);
+    expect(await readSession()).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a flight aborted by an epoch change rejects session_replaced and not timeout', async () => {
+    vi.useFakeTimers();
+    const { fetchFn, calls } = scriptedFetch((url, nth) => {
+      if (!isRefreshUrl(url)) {
+        return noContent();
+      }
+      return nth === 1 ? conflict() : null;
+    });
+    const api = new ExtensionApi({ fetch: fetchFn, retryPolicy: fixedPolicy([10_000]) });
+    stubStorage(signedIn);
+
+    // Abort durante el sleep de un 409: nada más se envía y el motivo es la época.
+    const sleeping = api.refresh().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(1000);
+    await api.logout();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await sleeping).toBeInstanceOf(SessionReplacedError);
+    expect(calls.filter((call) => isRefreshUrl(call.url))).toHaveLength(1);
+
+    // Abort durante un intento colgado: no se reintenta como `timeout`.
+    stubStorage(signedIn);
+    const hanging = api.refresh().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(10);
+    await api.logout();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await hanging).toBeInstanceOf(SessionReplacedError);
+    expect(calls.filter((call) => isRefreshUrl(call.url))).toHaveLength(2);
+  });
+
+  it("a previous-epoch flight never sends the new account's refresh token", async () => {
+    vi.useFakeTimers();
+    const { fetchFn, calls } = scriptedFetch((url, nth) => {
+      if (isLoginUrl(url)) {
+        return Promise.resolve(accountB());
+      }
+      return nth === 1 ? conflict() : Promise.resolve(rotated('rB2'));
+    });
+    const api = new ExtensionApi({ fetch: fetchFn, retryPolicy: fixedPolicy([10_000, 10_000]) });
+    stubStorage(signedIn);
+
+    const flightA = api.refresh().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(1000);
+    await api.login('b@example.com', 'x');
+    const flightB = api.refresh();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    await expect(flightB).resolves.toMatchObject({ refreshToken: 'rB2' });
+    expect(await flightA).toBeInstanceOf(SessionReplacedError);
+    const tokens = calls.filter((call) => isRefreshUrl(call.url)).map(sentRefreshToken);
+    expect(tokens).toEqual(['r1', 'rB']);
+  });
+
+  it('409 exhaustion of a previous-epoch flight does not clear the new session', async () => {
+    vi.useFakeTimers();
+    const pending = gate();
+    // Fetch que ignora la señal: la respuesta 409 del vuelo viejo llega aunque lo hayan abortado.
+    const calls: Call[] = [];
+    const fetchFn: typeof fetch = (input, init) => {
+      const url = String(input);
+      calls.push({ url, init, at: Date.now() });
+      return isRefreshUrl(url) ? pending.promise : Promise.resolve(accountB());
+    };
+    const api = new ExtensionApi({ fetch: fetchFn, retryPolicy: fixedPolicy([]) });
+    stubStorage(signedIn);
+
+    const flightA = api.refresh().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(10);
+    await api.login('b@example.com', 'x');
+    pending.resolve(jsonResponse({ code: 'refresh_conflict' }, 409));
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(await flightA).toBeInstanceOf(SessionReplacedError);
+    expect((await readSession())?.refreshToken).toBe('rB');
+  });
+
+  it('every attempt of a flight sends the refresh token read when it started', async () => {
+    vi.useFakeTimers();
+    const { fetchFn, calls } = scriptedFetch((_url, nth) =>
+      nth < 3 ? conflict() : Promise.resolve(rotated('r2')),
+    );
+    const api = new ExtensionApi({ fetch: fetchFn, retryPolicy: fixedPolicy([1000, 1000]) });
+    stubStorage(signedIn);
+
+    const result = api.refresh();
+    await vi.advanceTimersByTimeAsync(500);
+    // Otro escritor cambia el token guardado entre dos intentos, sin pasar por login ni logout.
+    await writeSession({ ...signedIn, refreshToken: 'r-other' });
+    await vi.advanceTimersByTimeAsync(5000);
+    await result;
+
+    const tokens = calls.filter((call) => isRefreshUrl(call.url)).map(sentRefreshToken);
+    expect(tokens).toEqual(['r1', 'r1', 'r1']);
+  });
+
+  it('a logout between opening a flight and reading its token sends no refresh fetch', async () => {
+    vi.useFakeTimers();
+    const { fetchFn, calls } = scriptedFetch((url) =>
+      isRefreshUrl(url) ? Promise.resolve(rotated('r2')) : noContent(),
+    );
+    const api = new ExtensionApi({ fetch: fetchFn });
+    stubStorage(signedIn);
+
+    const refreshed = api.refresh().catch((error: unknown) => error);
+    const loggedOut = api.logout();
+    await vi.advanceTimersByTimeAsync(10);
+    await loggedOut;
+
+    expect(await refreshed).toBeInstanceOf(SessionReplacedError);
+    expect(calls.filter((call) => isRefreshUrl(call.url))).toHaveLength(0);
+    expect(await readSession()).toBeNull();
   });
 });

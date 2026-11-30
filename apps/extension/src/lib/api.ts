@@ -56,6 +56,13 @@ export function isTransportTimeout(error: unknown): boolean {
   return error instanceof ApiTransportError && error.code === 'timeout';
 }
 
+/** Traduce el abort de un vuelo por su motivo: `epoch` es sesión reemplazada; `cap`, plazo vencido. */
+function flightAbortError(signal: AbortSignal): Error {
+  return signal.reason === 'epoch'
+    ? new SessionReplacedError()
+    : new ApiTransportError('timeout');
+}
+
 export function isRefreshConflict(error: unknown): boolean {
   return error instanceof ApiHttpError && error.status === 409 && error.code === 'refresh_conflict';
 }
@@ -118,6 +125,7 @@ export class ExtensionApi {
       const session = sessionFromAuthResponse(body);
       // La época sube solo con un login aceptado, y justo antes de escribir (sin `await` en medio).
       this.sessionEpoch += 1;
+      this.flight?.controller.abort('epoch');
       await writeSession(session);
       return session;
     } finally {
@@ -127,6 +135,7 @@ export class ExtensionApi {
 
   async logout(): Promise<void> {
     this.sessionEpoch += 1;
+    this.flight?.controller.abort('epoch');
     const deadline = createDeadline(API_OPERATION_TIMEOUT_MS);
     try {
       const session = await readSession();
@@ -197,14 +206,7 @@ export class ExtensionApi {
     const flight: RefreshFlight = {
       epoch,
       controller,
-      promise: refreshWithRetries({
-        refreshOnce: () => this.refreshOnce(controller.signal, epoch),
-        isConflict: isRefreshConflict,
-        isTimeout: isTransportTimeout,
-        expired: () => controller.signal.aborted,
-        policy: this.retryPolicy,
-        onRetriesExhausted: () => clearSession(),
-      }).finally(() => {
+      promise: this.executeFlight(controller.signal, epoch).finally(() => {
         clearTimeout(cap);
         if (this.flight === flight) {
           this.flight = null;
@@ -215,21 +217,49 @@ export class ExtensionApi {
     return flight.promise;
   }
 
-  private async refreshOnce(
+  /** Cuerpo del vuelo: lee el refresh token una sola vez y lo usa en todos sus intentos. */
+  private async executeFlight(
     flightSignal: AbortSignal,
     epoch: number,
   ): Promise<ExtensionSession> {
+    const session = await readSession();
+    if (flightSignal.aborted) {
+      throw flightAbortError(flightSignal);
+    }
+    if (session === null) {
+      throw new ApiHttpError(401, 'invalid_refresh', 'No session');
+    }
+    const { refreshToken } = session;
+    return refreshWithRetries({
+      refreshOnce: () => this.refreshOnce(flightSignal, epoch, refreshToken),
+      isConflict: isRefreshConflict,
+      isTimeout: isTransportTimeout,
+      expired: () => flightSignal.aborted && flightSignal.reason === 'cap',
+      policy: this.retryPolicy,
+      onRetriesExhausted: async () => {
+        // Un vuelo de otra época nunca borra la sesión nueva (la comprobación y la llamada, en el mismo tick).
+        if (epoch === this.sessionEpoch) {
+          await clearSession();
+        }
+      },
+    });
+  }
+
+  private async refreshOnce(
+    flightSignal: AbortSignal,
+    epoch: number,
+    refreshToken: string,
+  ): Promise<ExtensionSession> {
+    if (flightSignal.aborted) {
+      throw flightAbortError(flightSignal);
+    }
     const deadline = createDeadline(REFRESH_ATTEMPT_TIMEOUT_MS, flightSignal);
     try {
-      const session = await readSession();
-      if (session === null) {
-        throw new ApiHttpError(401, 'invalid_refresh', 'No session');
-      }
       let body: ExtensionAuthResponse;
       try {
         body = await this.postJson<ExtensionAuthResponse>(
           '/api/auth/extension/refresh',
-          { refreshToken: session.refreshToken },
+          { refreshToken },
           { csrf: true, deadline },
         );
       } catch (error: unknown) {
@@ -237,6 +267,7 @@ export class ExtensionApi {
         if (
           error instanceof ApiHttpError &&
           error.status === 401 &&
+          !flightSignal.aborted &&
           epoch === this.sessionEpoch
         ) {
           await clearSession();
@@ -244,9 +275,9 @@ export class ExtensionApi {
         throw error;
       }
       const next = sessionFromAuthResponse(body);
-      // Pasado el tope no se escribe nada; la comprobación y la escritura van en el mismo tick.
+      // Pasado el tope, o con la sesión reemplazada, no se escribe nada; comprobar y escribir, en el mismo tick.
       if (flightSignal.aborted) {
-        throw new ApiTransportError('timeout');
+        throw flightAbortError(flightSignal);
       }
       if (epoch !== this.sessionEpoch) {
         throw new SessionReplacedError();
@@ -256,7 +287,7 @@ export class ExtensionApi {
     } catch (error: unknown) {
       // Un abort del vuelo manda sobre cualquier otra clasificación del intento.
       if (flightSignal.aborted) {
-        throw new ApiTransportError('timeout');
+        throw flightAbortError(flightSignal);
       }
       if (epoch !== this.sessionEpoch) {
         throw new SessionReplacedError();
