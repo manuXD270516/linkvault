@@ -199,11 +199,16 @@ El orden es 1.1 → 1.2 → 2.1 → 2.2 → 2.3, con cada commit en verde (`exte
 
 ## 4. Cierre
 
-- [ ] 4.1 [infra] **Fila 45 al día.** En `docs/design-v0.2.md` §6, la fila 45 pasa de «candidata» a «Estado
+- [x] 4.1 [infra] **Fila 45 al día.** En `docs/design-v0.2.md` §6, la fila 45 pasa de «candidata» a «Estado
   (AAAA-MM-DD): archivado» con el PR cuando se fusione, como las filas 42 y 44. Verificar: `grep -n "^| 45 |"
   docs/design-v0.2.md` muestra el estado nuevo.
 
-- [ ] 4.2 [frontend] `pnpm nx affected -t lint,typecheck,test,i18n-check --base=origin/main` verde.
+- [x] 4.2 [frontend] `pnpm nx affected -t lint,typecheck,test,i18n-check --base=origin/main` verde.
   `node node_modules/@fission-ai/openspec/bin/openspec.js validate extension-popup-error --strict --no-interactive`
   y `validate --all --strict --no-interactive` verdes. `bash infra/ci/repo-checks.sh` verde. Verificar: las cuatro
   salidas en el «Estado».
+
+  Estado 4.1 (2026-11-30): fila 45 en «archivado»; el número de PR se enlaza en un commit aparte, como en las filas 42 y 44.
+  Estado 4.2 (2026-11-30): `nx affected -t lint,typecheck,test,i18n-check --base=origin/main` verde (4 tareas);
+  `validate extension-popup-error --strict`: válido; `validate --all --strict`: 82 passed, 0 failed; `repo-checks`: ok,
+  5 comprobaciones. 3.3 queda diferida al owner (no condiciona la fusión).
