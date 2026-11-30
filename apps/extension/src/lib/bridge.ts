@@ -1,18 +1,49 @@
 import { getBrowser } from './browser-api';
-import type { ExtensionMessage, ExtensionMessageResult } from './messaging';
+import {
+  normalizeBackgroundResult,
+  type ExtensionMessage,
+  type ExtensionMessageResult,
+} from './messaging';
 import type { ExtensionSession } from './storage';
 import type { GroupListItem, SaveLinkApiResponse } from './api';
 
+/** Plazo por intento de `GET_SESSION` (solo lee `storage.local` en el fondo). */
+export const SESSION_TIMEOUT_MS = 2000;
+
+function backgroundUnavailable(): ExtensionMessageResult {
+  return normalizeBackgroundResult(undefined);
+}
+
+/** Nunca rechaza: cualquier fallo del puente se normaliza a `background_unavailable`. */
 export async function sendExtensionMessage(
   message: ExtensionMessage,
 ): Promise<ExtensionMessageResult> {
-  return (await getBrowser().runtime.sendMessage(
-    message,
-  )) as ExtensionMessageResult;
+  try {
+    const raw: unknown = await getBrowser().runtime.sendMessage(message);
+    return normalizeBackgroundResult(raw);
+  } catch {
+    return backgroundUnavailable();
+  }
+}
+
+/** `GET_SESSION` ya normalizado y con plazo de `SESSION_TIMEOUT_MS`. */
+export async function fetchSessionResult(): Promise<ExtensionMessageResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<ExtensionMessageResult>((resolve) => {
+    timer = setTimeout(() => resolve(backgroundUnavailable()), SESSION_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([
+      sendExtensionMessage({ type: 'GET_SESSION' }),
+      timeout,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function getSession(): Promise<ExtensionSession | null> {
-  const result = await sendExtensionMessage({ type: 'GET_SESSION' });
+  const result = await fetchSessionResult();
   if (!result.ok) {
     return null;
   }

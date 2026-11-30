@@ -30,7 +30,7 @@ El orden es 1.1 → 1.2 → 2.1 → 2.2 → 2.3, con cada commit en verde (`exte
   `extension:lint` verdes. Falsación: aceptar cualquier objeto con `ok === false` sin mirar `error.message` hace caer
   el sexto caso; copiar `status` sin mirar su tipo hace caer el tercero. Restaurar.
 
-- [ ] 1.2 [frontend] **`sendExtensionMessage` no rechaza; plazo de `GET_SESSION` (D1, D2).** Primero crear
+- [x] 1.2 [frontend] **`sendExtensionMessage` no rechaza; plazo de `GET_SESSION` (D1, D2).** Primero crear
   `apps/extension/src/lib/bridge.spec.ts`, con un `chrome` falso en `globalThis` (tipado con `unknown` + cast a
   `ExtBrowser`, sin `any`) que se restaura en `afterEach`. Usar `vi.useFakeTimers()` en todo el archivo. Casos:
   - «sendExtensionMessage maps a rejected sendMessage to background_unavailable»;
