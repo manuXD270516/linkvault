@@ -1,4 +1,9 @@
-import { BACKGROUND_UNAVAILABLE } from './messaging';
+import {
+  API_NETWORK_ERROR,
+  API_TIMEOUT,
+  BACKGROUND_UNAVAILABLE,
+  SESSION_REPLACED,
+} from './messaging';
 import type { ExtensionMessageResult } from './messaging';
 import { createSingleFlight } from './refresh';
 import type { ExtensionSession } from './storage';
@@ -78,12 +83,22 @@ export function createBootLoader(
 
 export type ActionKind = 'login' | 'logout' | 'save';
 
-export type ActionMessageKey =
-  | 'backgroundUnavailable'
-  | 'loginError'
-  | 'sessionExpired'
-  | 'saveError'
-  | 'logoutError';
+/** Claves de `_locales` que el popup puede mostrar tras un fallo (cada una existe en es y en en). */
+export const ACTION_MESSAGE_KEYS = [
+  'backgroundUnavailable',
+  'loginError',
+  'loginFailed',
+  'tooManyAttempts',
+  'apiUnreachable',
+  'apiUnavailable',
+  'sessionExpired',
+  'saveError',
+  'saveUnconfirmed',
+  'saveRateLimited',
+  'logoutError',
+] as const;
+
+export type ActionMessageKey = (typeof ACTION_MESSAGE_KEYS)[number];
 
 export interface ActionErrorOutcome {
   /** Clave de `_locales`; `null` si no hay mensaje que mostrar. */
@@ -92,29 +107,61 @@ export interface ActionErrorOutcome {
   view: 'login' | 'save';
 }
 
-/** Elige texto y vista tras un fallo; nunca devuelve el `message` recibido. */
+/**
+ * Elige texto y vista tras un fallo; nunca devuelve el `message` recibido. Primero mira
+ * `background_unavailable`, después un fallo de transporte (`timeout` o `network_error` SIN `status`)
+ * y por último el `status`.
+ */
 export function mapActionError(
   action: ActionKind,
   failure: { code?: string; status?: number },
 ): ActionErrorOutcome {
-  const unavailable = failure.code === BACKGROUND_UNAVAILABLE;
+  const { code, status } = failure;
+  if (code === BACKGROUND_UNAVAILABLE) {
+    switch (action) {
+      case 'login':
+        return { messageKey: 'backgroundUnavailable', view: 'login' };
+      case 'save':
+        return { messageKey: 'backgroundUnavailable', view: 'save' };
+      case 'logout':
+        return { messageKey: 'logoutError', view: 'save' };
+    }
+  }
+  const timedOut = status === undefined && code === API_TIMEOUT;
+  const networkDown = status === undefined && code === API_NETWORK_ERROR;
   switch (action) {
     case 'login':
-      return {
-        messageKey: unavailable ? 'backgroundUnavailable' : 'loginError',
-        view: 'login',
-      };
-    case 'save':
-      if (unavailable) {
-        return { messageKey: 'backgroundUnavailable', view: 'save' };
+      if (networkDown) {
+        return { messageKey: 'apiUnreachable', view: 'login' };
       }
-      if (failure.status === 401) {
+      if (timedOut || (status !== undefined && status >= 500)) {
+        return { messageKey: 'apiUnavailable', view: 'login' };
+      }
+      if (status === 401 || status === 400) {
+        return { messageKey: 'loginError', view: 'login' };
+      }
+      if (status === 429) {
+        return { messageKey: 'tooManyAttempts', view: 'login' };
+      }
+      return { messageKey: 'loginFailed', view: 'login' };
+    case 'save':
+      if (networkDown) {
+        return { messageKey: 'apiUnreachable', view: 'save' };
+      }
+      if (timedOut || (status !== undefined && status >= 500)) {
+        return { messageKey: 'saveUnconfirmed', view: 'save' };
+      }
+      if (status === undefined && code === SESSION_REPLACED) {
+        return { messageKey: null, view: 'save' };
+      }
+      if (status === 401 || (status === 409 && code === 'refresh_conflict')) {
         return { messageKey: 'sessionExpired', view: 'login' };
+      }
+      if (status === 429) {
+        return { messageKey: 'saveRateLimited', view: 'save' };
       }
       return { messageKey: 'saveError', view: 'save' };
     case 'logout':
-      return unavailable
-        ? { messageKey: 'logoutError', view: 'save' }
-        : { messageKey: null, view: 'login' };
+      return { messageKey: null, view: 'login' };
   }
 }

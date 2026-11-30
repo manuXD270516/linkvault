@@ -206,7 +206,7 @@ extensión es la 121; S2).
 
 ## 2. Textos en el popup
 
-- [ ] 2.1 [frontend] **`mapActionError` por clase de fallo (D5).** Primero agregar a
+- [x] 2.1 [frontend] **`mapActionError` por clase de fallo (D5).** Primero agregar a
   `apps/extension/src/lib/popup-state.spec.ts`, como tabla (`it.each`) con la tabla de D5:
   - «mapActionError maps login 401 and 400 to loginError»;
   - «mapActionError maps login network_error to apiUnreachable, timeout and 5xx to apiUnavailable and 429 to
@@ -232,6 +232,8 @@ extensión es la 121; S2).
   --skip-nx-cache`, `extension:typecheck` y `extension:lint` verdes. Falsación: devolver `loginError` para todo `!ok`
   con `status` hace caer el segundo caso; tratar `timeout` como transporte aunque traiga `status` hace caer el
   último. Restaurar.
+
+  Estado (2026-11-30): rojo inicial sobre el código actual: caían 19 casos (todos los nuevos salvo los que ya coincidían con el comportamiento previo, más los dos existentes cambiados). Cambios a casos existentes (H4): en «mapActionError maps save 401 to sessionExpired with the login view and other failures to saveError», `{ status: 500 }` pasa de `saveError` a `saveUnconfirmed` (`{}` sigue en `saveError`); en «mapActionError only returns locale keys and never the failure message», el `Set` `allowed` pasa a `[...ACTION_MESSAGE_KEYS, null]`. Se agregó un caso extra («keeps a 409 without refresh_conflict as saveError») y una fila `network_error` con `status` 429 en el caso de H7. Falsación hecha y restaurada: devolver `loginError` para todo fallo con `status` cae 6 casos de la tabla de login (el segundo y el tercero de la tarea); tratar `timeout` como transporte aunque traiga `status` cae el último. `popup.ts` compila sin cambios con el `ActionMessageKey` ampliado. Las claves nuevas aún no existen en `_locales` (2.2), por lo que el popup real mostraría vacío hasta esa tarea. test, typecheck y lint verdes.
 
 - [ ] 2.2 [frontend] **Textos ES/EN y guardia de cobertura (D7).** Primero agregar a
   `apps/extension/src/lib/locales.spec.ts` el caso «every ACTION_MESSAGE_KEYS entry exists with a non empty message
