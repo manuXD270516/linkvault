@@ -235,13 +235,15 @@ extensión es la 121; S2).
 
   Estado (2026-11-30): rojo inicial sobre el código actual: caían 19 casos (todos los nuevos salvo los que ya coincidían con el comportamiento previo, más los dos existentes cambiados). Cambios a casos existentes (H4): en «mapActionError maps save 401 to sessionExpired with the login view and other failures to saveError», `{ status: 500 }` pasa de `saveError` a `saveUnconfirmed` (`{}` sigue en `saveError`); en «mapActionError only returns locale keys and never the failure message», el `Set` `allowed` pasa a `[...ACTION_MESSAGE_KEYS, null]`. Se agregó un caso extra («keeps a 409 without refresh_conflict as saveError») y una fila `network_error` con `status` 429 en el caso de H7. Falsación hecha y restaurada: devolver `loginError` para todo fallo con `status` cae 6 casos de la tabla de login (el segundo y el tercero de la tarea); tratar `timeout` como transporte aunque traiga `status` cae el último. `popup.ts` compila sin cambios con el `ActionMessageKey` ampliado. Las claves nuevas aún no existen en `_locales` (2.2), por lo que el popup real mostraría vacío hasta esa tarea. test, typecheck y lint verdes.
 
-- [ ] 2.2 [frontend] **Textos ES/EN y guardia de cobertura (D7).** Primero agregar a
+- [x] 2.2 [frontend] **Textos ES/EN y guardia de cobertura (D7).** Primero agregar a
   `apps/extension/src/lib/locales.spec.ts` el caso «every ACTION_MESSAGE_KEYS entry exists with a non empty message
   in es and en». Cae porque faltan las seis claves (`loginFailed`, `tooManyAttempts`, `apiUnreachable`,
   `apiUnavailable`, `saveUnconfirmed`, `saveRateLimited`). Agregarlas con los textos de la tabla de D7 primero solo a
   `es`: cae el test de paridad existente, y ese fallo se anota. Después agregarlas a `en`. Cada clave lleva su
   `description`. Verificar: `extension:test --skip-nx-cache` verde. Falsación: borrar `saveUnconfirmed` de los
   **dos** idiomas deja verde la paridad y hace caer el caso nuevo. Restaurar.
+
+  Estado (2026-11-30): rojo inicial: «every ACTION_MESSAGE_KEYS entry exists with a non empty message in es and en» caía por las seis claves faltantes. Al agregar las claves solo a `es` cayó la paridad existente («es and en locales define the same keys with non empty messages») además del caso nuevo; recién al agregarlas a `en` pasó todo. Textos exactos de D7, cada clave con su `description`. Falsación hecha y restaurada: borrar `saveUnconfirmed` de los dos idiomas deja verde la paridad y cae solo el caso nuevo. test, typecheck y lint verdes.
 
 - [ ] 2.3 [frontend] **Popup sin cambios o con el mínimo (D6).** Comprobar que `src/popup/popup.ts` compila con el
   `ActionMessageKey` ampliado y que los tres handlers pasan a `mapActionError` el fallo con `code` y `status`
