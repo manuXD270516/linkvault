@@ -1,4 +1,4 @@
-import { API_NETWORK_ERROR, API_TIMEOUT } from './messaging';
+import { API_NETWORK_ERROR, API_TIMEOUT, SESSION_REPLACED } from './messaging';
 
 export type ApiTransportCode = typeof API_TIMEOUT | typeof API_NETWORK_ERROR;
 
@@ -15,5 +15,18 @@ export class ApiTransportError extends Error {
   constructor(readonly code: ApiTransportCode) {
     super(TRANSPORT_MESSAGES[code]);
     this.name = 'ApiTransportError';
+  }
+}
+
+/**
+ * El refresh terminó porque la sesión se cerró o se reemplazó (logout, o login de otra cuenta) desde
+ * que empezó. No lleva `status`: no es un error de la API ni algo que haya que explicar al usuario.
+ */
+export class SessionReplacedError extends Error {
+  readonly code = SESSION_REPLACED;
+
+  constructor() {
+    super('Session replaced');
+    this.name = 'SessionReplacedError';
   }
 }

@@ -126,7 +126,7 @@ extensión es la 121; S2).
 
   Estado (2026-11-30): rojo inicial sobre el código de la 1.2: caían los 3 casos nuevos de `refresh.spec.ts` y los 12 de `api.spec.ts` (todos los de la lista salvo la mitad `epoch` del último; ver desvío). Los casos previos de `refresh.spec.ts` siguen en verde y sin cambios. Falsación hecha y restaurada: no pasar `isTimeout` cae 6 casos de `api.spec.ts` (los de reintento inmediato, token del reintento, dos timeouts, guardado con refresh colgado, plazo del llamador y respuesta tardía); compartir hueco entre `timeout` y `409` (`delaysMs[conflicts + timeouts]`) cae el segundo de `refresh.spec.ts`; quitar la comprobación de `expired()` cae el tercero de `refresh.spec.ts`, el del tope y el de abort por tope de `api.spec.ts`; hacer que el plazo del llamador aborte el vuelo cae el sexto y el séptimo. Desvíos: (1) la comprobación de `expired()` «después de cada sleep» es la del tope del bucle (un solo punto cubre ambos casos, y la falsación se hace sobre ese punto); (2) la mitad `epoch` del caso «a flight aborted by the cap or by an epoch change…» no se puede ejercitar hasta que login/logout abortan el vuelo y existe `SessionReplacedError` (1.4/1.5): aquí queda cubierta la mitad `cap` y la de `epoch` se agrega en la 1.5 junto a «logout aborts the refresh flight in progress». test, typecheck y lint verdes.
 
-- [ ] 1.4 [frontend] **Rechazos del refresh y época de sesión (D4, H2, H5, R6-R8, R10).** En dos pasos, para que
+- [x] 1.4 [frontend] **Rechazos del refresh y época de sesión (D4, H2, H5, R6-R8, R10).** En dos pasos, para que
   cada guardia tenga su rojo (R6):
   1. Primero agregar a `api.spec.ts` «a 401 invalid_refresh from the refresh clears the stored session». Cae sobre
      el código de la 1.3. Implementar el `clearSession()` ante un `401` del endpoint de refresh.
@@ -155,6 +155,8 @@ extensión es la 121; S2).
   - subir la época antes del `POST` del login hace caer el quinto.
 
   Restaurar.
+
+  Estado (2026-11-30): rojo del paso 1: «a 401 invalid_refresh from the refresh clears the stored session» caía sobre el código de la 1.3 (la sesión seguía guardada); tras implementar el `clearSession()` pasó. Rojo del paso 2 sobre el código del paso 1: caían 5 de los 6 casos (el de login fallido pasa sobre el código sin época, porque no hay nada que subir; es un guardia que solo cae al romper a propósito, ver falsación). Falsación hecha y restaurada: quitar el `clearSession()` ante 401 cae el caso del paso 1; no subir la época en `logout` cae «after logout» y «discarded by epoch»; no indexar el vuelo por época cae «does not reuse the flight»; quitar la comprobación de época del `clearSession()` cae «does not clear a session replaced by a login»; subir la época antes del POST del login cae «a failed login neither bumps the epoch…». `SessionReplacedError` (`transport-error.ts`) y `SESSION_REPLACED` (`messaging.ts`) quedan creados. Comparación de época y `clearSession`/`writeSession` en el mismo tick. test, typecheck y lint verdes.
 
 - [ ] 1.5 [frontend] **Login y logout abortan el vuelo; un solo token por vuelo (D4, R1).** Primero agregar a
   `api.spec.ts`:
