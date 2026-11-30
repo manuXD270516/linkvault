@@ -89,7 +89,7 @@ El orden es 1.1 → 1.2 → 2.1 → 2.2 → 2.3, con cada commit en verde (`exte
   verdes. Falsación: devolver `signed_out` ante `ok: false` hace caer el tercer caso; cambiar el tope a 4 intentos hace
   caer el quinto; quitar el `createSingleFlight` hace caer el octavo. Restaurar.
 
-- [ ] 2.2 [frontend] **Textos ES/EN y guardia de paridad (D7, B1 + B2).** Primero crear
+- [x] 2.2 [frontend] **Textos ES/EN y guardia de paridad (D7, B1 + B2).** Primero crear
   `apps/extension/src/lib/locales.spec.ts` con «es and en locales define the same keys with non empty messages». Lee
   los dos `messages.json` con `readFileSync` desde `import.meta.dirname`. Si el `include` del `tsconfig.spec.json` o
   de Vitest no lo alcanza, ajustarlo. Después, agregar `backgroundUnavailable`, `retry` y `logoutError` primero solo a

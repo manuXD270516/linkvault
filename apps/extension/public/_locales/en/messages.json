@@ -94,5 +94,17 @@
   "loading": {
     "message": "Just a moment…",
     "description": "Loading state"
+  },
+  "backgroundUnavailable": {
+    "message": "The extension is not responding. Try again in a few seconds; if it keeps failing, restart the browser or save the link from the LinkVault website.",
+    "description": "The extension background is not responding"
+  },
+  "retry": {
+    "message": "Try again",
+    "description": "Button to retry loading when the background does not respond"
+  },
+  "logoutError": {
+    "message": "Could not sign out. Try again.",
+    "description": "Sign out error when the background does not respond"
   }
 }
