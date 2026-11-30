@@ -14,7 +14,7 @@ El orden es 1.1 → 1.2 → 2.1 → 2.2 → 2.3, con cada commit en verde (`exte
 
 ## 1. Puente normalizado
 
-- [ ] 1.1 [frontend] **Guardia de forma del resultado (D1).** Primero crear `apps/extension/src/lib/messaging.spec.ts`
+- [x] 1.1 [frontend] **Guardia de forma del resultado (D1).** Primero crear `apps/extension/src/lib/messaging.spec.ts`
   con estos casos:
   - «normalizeBackgroundResult passes a valid ok result through»;
   - «normalizeBackgroundResult passes a valid failure with status and code through»;
