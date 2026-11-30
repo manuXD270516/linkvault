@@ -94,5 +94,17 @@
   "loading": {
     "message": "Un momento…",
     "description": "Estado de carga"
+  },
+  "backgroundUnavailable": {
+    "message": "La extensión no responde. Reintenta en unos segundos; si sigue igual, reinicia el navegador o guarda el enlace desde la web de LinkVault.",
+    "description": "El fondo de la extensión no responde"
+  },
+  "retry": {
+    "message": "Reintentar",
+    "description": "Botón para repetir la carga cuando el fondo no responde"
+  },
+  "logoutError": {
+    "message": "No se pudo cerrar la sesión. Inténtalo de nuevo.",
+    "description": "Error al cerrar sesión sin respuesta del fondo"
   }
 }
