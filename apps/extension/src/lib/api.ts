@@ -1,5 +1,6 @@
 import { apiUrl } from './config';
 import { CSRF_HEADER_VALUE, csrfHeaders } from './csrf';
+import { createDeadline, type Deadline } from './deadline';
 import {
   createSingleFlight,
   refreshWithRetries,
@@ -13,6 +14,12 @@ import {
   type ExtensionUser,
 } from './storage';
 import { buildSaveLinkRequest, type SaveLinkOutcomeInput } from './save-link';
+import { ApiTransportError } from './transport-error';
+
+export { ApiTransportError };
+
+/** Plazo de cada operación del fondo que llama a la API (D1). */
+export const API_OPERATION_TIMEOUT_MS = 15_000;
 
 /** Respuesta de login/refresh de extensión (tokens en body; sin cookie). */
 export interface ExtensionAuthResponse {
@@ -91,27 +98,34 @@ export class ExtensionApi {
   }
 
   async login(email: string, password: string): Promise<ExtensionSession> {
-    const body = await this.postJson<ExtensionAuthResponse>(
-      '/api/auth/extension/login',
-      { email, password },
-      { csrf: true },
-    );
-    const session = sessionFromAuthResponse(body);
-    await writeSession(session);
-    return session;
+    const deadline = createDeadline(API_OPERATION_TIMEOUT_MS);
+    try {
+      const body = await this.postJson<ExtensionAuthResponse>(
+        '/api/auth/extension/login',
+        { email, password },
+        { csrf: true, deadline },
+      );
+      const session = sessionFromAuthResponse(body);
+      await writeSession(session);
+      return session;
+    } finally {
+      deadline.dispose();
+    }
   }
 
   async logout(): Promise<void> {
-    const session = await readSession();
+    const deadline = createDeadline(API_OPERATION_TIMEOUT_MS);
     try {
+      const session = await readSession();
       if (session !== null) {
         await this.postJson<null>(
           '/api/auth/extension/logout',
           { refreshToken: session.refreshToken },
-          { csrf: true, acceptEmpty: true },
+          { csrf: true, acceptEmpty: true, deadline },
         );
       }
     } finally {
+      deadline.dispose();
       await clearSession();
     }
   }
@@ -122,13 +136,33 @@ export class ExtensionApi {
   }
 
   async listGroups(): Promise<GroupListItem[]> {
-    const data = await this.authorizedJson<GroupListItem[]>('GET', '/api/groups');
-    return data.map((group) => ({ id: group.id, name: group.name }));
+    const deadline = createDeadline(API_OPERATION_TIMEOUT_MS);
+    try {
+      const data = await this.authorizedJson<GroupListItem[]>(
+        'GET',
+        '/api/groups',
+        undefined,
+        deadline,
+      );
+      return data.map((group) => ({ id: group.id, name: group.name }));
+    } finally {
+      deadline.dispose();
+    }
   }
 
   async saveLink(url: string, groupId?: string | null): Promise<SaveLinkApiResponse> {
     const body = buildSaveLinkRequest(url, groupId);
-    return this.authorizedJson<SaveLinkApiResponse>('POST', '/api/links', body);
+    const deadline = createDeadline(API_OPERATION_TIMEOUT_MS);
+    try {
+      return await this.authorizedJson<SaveLinkApiResponse>(
+        'POST',
+        '/api/links',
+        body,
+        deadline,
+      );
+    } finally {
+      deadline.dispose();
+    }
   }
 
   private async refreshOnce(): Promise<ExtensionSession> {
@@ -149,7 +183,8 @@ export class ExtensionApi {
   private async authorizedJson<T>(
     method: 'GET' | 'POST',
     path: string,
-    body?: unknown,
+    body: unknown,
+    deadline: Deadline,
   ): Promise<T> {
     const attempt = async (retried: boolean): Promise<T> => {
       const session = await readSession();
@@ -159,6 +194,7 @@ export class ExtensionApi {
       try {
         return await this.requestJson<T>(method, path, body, {
           authorization: `Bearer ${session.accessToken}`,
+          deadline,
         });
       } catch (error: unknown) {
         if (
@@ -178,7 +214,7 @@ export class ExtensionApi {
   private async postJson<T>(
     path: string,
     body: unknown,
-    options: { csrf: boolean; acceptEmpty?: boolean },
+    options: { csrf: boolean; acceptEmpty?: boolean; deadline?: Deadline },
   ): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -189,6 +225,7 @@ export class ExtensionApi {
     return this.requestJson<T>('POST', path, body, {
       extraHeaders: headers,
       acceptEmpty: options.acceptEmpty,
+      deadline: options.deadline,
     });
   }
 
@@ -200,6 +237,7 @@ export class ExtensionApi {
       authorization?: string;
       extraHeaders?: Record<string, string>;
       acceptEmpty?: boolean;
+      deadline?: Deadline;
     } = {},
   ): Promise<T> {
     const headers: Record<string, string> = { ...(options.extraHeaders ?? {}) };
@@ -214,11 +252,19 @@ export class ExtensionApi {
       headers['X-Requested-With'] = CSRF_HEADER_VALUE;
     }
 
-    const response = await this.fetchFn(apiUrl(path), {
-      method,
-      headers,
-      body: method === 'POST' ? JSON.stringify(body ?? null) : undefined,
-    });
+    const { deadline } = options;
+    let response: Response;
+    try {
+      response = await this.fetchFn(apiUrl(path), {
+        method,
+        headers,
+        body: method === 'POST' ? JSON.stringify(body ?? null) : undefined,
+        signal: deadline?.signal,
+      });
+    } catch {
+      // Se clasifica por el plazo propio; el error del navegador se descarta (puede llevar la URL).
+      throw new ApiTransportError(deadline?.expired() === true ? 'timeout' : 'network_error');
+    }
 
     if (response.status === 204 || options.acceptEmpty) {
       if (!response.ok && response.status !== 204) {
@@ -231,7 +277,14 @@ export class ExtensionApi {
       throw await this.toError(response);
     }
 
-    return (await response.json()) as T;
+    try {
+      return (await response.json()) as T;
+    } catch (error: unknown) {
+      if (deadline?.expired() === true) {
+        throw new ApiTransportError('timeout');
+      }
+      throw error;
+    }
   }
 
   private async toError(response: Response): Promise<ApiHttpError> {

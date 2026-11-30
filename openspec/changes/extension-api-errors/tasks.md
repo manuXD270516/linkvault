@@ -44,7 +44,7 @@ extensión es la 121; S2).
 
   Estado (2026-11-30): rojo inicial: deadline.spec.ts caía al importar (Cannot find module './deadline'). Falsación hecha y restaurada: dispose() sin clearTimeout cae el segundo caso (y el de waitWithin que resuelve); sin mirar signal.aborted al entrar cae el quinto (timeout del test); sin suscripción al rechazo en waitWithin cae el sexto; un segundo parámetro cause cae el séptimo (por la aridad del constructor, el test no pasa un segundo argumento). test, typecheck y lint verdes.
 
-- [ ] 1.2 [frontend] **`requestJson` con `signal` y plazo por operación (D1, D2).** Primero agregar a
+- [x] 1.2 [frontend] **`requestJson` con `signal` y plazo por operación (D1, D2).** Primero agregar a
   `apps/extension/src/lib/api.spec.ts`:
   1. «saveLink aborts the fetch and fails with timeout at 15000 ms». El `init.signal` del `fetch` queda `aborted`, y
      el error es `ApiTransportError` con `code` `timeout`;
@@ -68,6 +68,8 @@ extensión es la 121; S2).
   `extension:typecheck` y `extension:lint` verdes. Falsación: no pasar el `signal` al `fetch` hace caer el caso 1;
   clasificar como `network_error` todo rechazo, sin mirar el plazo propio, hace caer el caso 1 (el `fetch` falso
   rechaza con `AbortError`, como Chromium y Firefox; H6). Restaurar.
+
+  Estado (2026-11-30): rojo inicial sobre el código de la 1.1: caían 7 casos (los 7 de la lista, más el de la constante `API_OPERATION_TIMEOUT_MS`). El caso 2 (14999 ms) pasaba en runtime sobre el código viejo, así que se reforzó para exigir que el `fetch` reciba un `signal` sin abortar (H10: no caía como decía la tarea). Falsación hecha y restaurada: no pasar `signal` al `fetch` cae 5 casos (1, 2, 6, 7 y el del POST único); clasificar todo rechazo como `network_error` cae 4 (1, 5, 6 y 7). test, typecheck y lint verdes.
 
 - [ ] 1.3 [frontend] **Refresh con plazo por intento, reintento inmediato y fin duro (D4, H1, H11, R2-R5).** Primero
   agregar a `refresh.spec.ts`, con `retryPolicy` de `random` fijo (`() => 0.5`) y esperas de `409` explícitas (R5):
