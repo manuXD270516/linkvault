@@ -60,7 +60,7 @@ El orden es 1.1 → 1.2 → 2.1 → 2.2 → 2.3, con cada commit en verde (`exte
 
 ## 2. Decisión del popup
 
-- [ ] 2.1 [frontend] **`lib/popup-state.ts` (D3-D5).** Primero crear `apps/extension/src/lib/popup-state.spec.ts`
+- [x] 2.1 [frontend] **`lib/popup-state.ts` (D3-D5).** Primero crear `apps/extension/src/lib/popup-state.spec.ts`
   con estos casos:
   - «resolveBootState returns session for ok with a user object»;
   - «resolveBootState returns signed_out only for ok with null data»;
