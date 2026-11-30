@@ -103,7 +103,7 @@ El orden es 1.1 → 1.2 → 2.1 → 2.2 → 2.3, con cada commit en verde (`exte
   Cada clave lleva su `description`. Las claves todavía no se usan, y ninguna regla de lint las rechaza por eso.
   Verificar: `extension:test --skip-nx-cache` verde. Falsación: borrar `retry` de `en` hace caer el test. Restaurar.
 
-- [ ] 2.3 [frontend] **Cablear el popup (D3-D5).** En `apps/extension/popup.html`, agregar
+- [x] 2.3 [frontend] **Cablear el popup (D3-D5).** En `apps/extension/popup.html`, agregar
   `<section id="unavailable-view" class="panel hidden" role="alert">` con un `<p data-i18n="backgroundUnavailable">`
   y un `<button type="button" id="retry-btn" class="primary" data-i18n="retry">`, con textos ES por defecto.
 

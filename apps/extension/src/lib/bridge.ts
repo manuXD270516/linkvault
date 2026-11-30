@@ -4,7 +4,6 @@ import {
   type ExtensionMessage,
   type ExtensionMessageResult,
 } from './messaging';
-import type { ExtensionSession } from './storage';
 import type { GroupListItem, SaveLinkApiResponse } from './api';
 
 /** Plazo por intento de `GET_SESSION` (solo lee `storage.local` en el fondo). */
@@ -40,14 +39,6 @@ export async function fetchSessionResult(): Promise<ExtensionMessageResult> {
   } finally {
     clearTimeout(timer);
   }
-}
-
-export async function getSession(): Promise<ExtensionSession | null> {
-  const result = await fetchSessionResult();
-  if (!result.ok) {
-    return null;
-  }
-  return (result.data as ExtensionSession | null) ?? null;
 }
 
 export async function login(

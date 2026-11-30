@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ExtBrowser } from './browser-api';
 import {
   fetchSessionResult,
-  getSession,
   SESSION_TIMEOUT_MS,
   sendExtensionMessage,
 } from './bridge';
@@ -110,17 +109,5 @@ describe('fetchSessionResult', () => {
     await vi.advanceTimersByTimeAsync(SESSION_TIMEOUT_MS);
     const result = await pending;
     expect(!result.ok && result.error.code).toBe(BACKGROUND_UNAVAILABLE);
-  });
-});
-
-describe('getSession', () => {
-  it('getSession keeps returning the session or null on top of fetchSessionResult', async () => {
-    const session = { user: { id: 'u1' } };
-    installSendMessage(() => Promise.resolve({ ok: true, data: session }));
-    expect(await getSession()).toEqual(session);
-    installSendMessage(() => Promise.resolve({ ok: true, data: null }));
-    expect(await getSession()).toBeNull();
-    installSendMessage(() => Promise.resolve({ ok: false, error: { message: 'x' } }));
-    expect(await getSession()).toBeNull();
   });
 });
