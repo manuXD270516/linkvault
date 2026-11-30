@@ -12,7 +12,7 @@ escalonan para que nunca venzan dos plazos en el mismo tick (H3, R3, S1): `401` 
 tope del vuelo a los 32000 ms. Sin `any`. Prohibido `AbortSignal.any` (Firefox lo tiene desde la 124 y el piso de la
 extensión es la 121; S2).
 
-- [ ] 0.1 [infra] La Q1 del `design.md` tiene respuesta del owner, anotada con fecha debajo de la Q1 en una línea
+- [x] 0.1 [infra] La Q1 del `design.md` tiene respuesta del owner, anotada con fecha debajo de la Q1 en una línea
   que empieza por «Respuesta del owner (AAAA-MM-DD):». Lo mismo con Q2-Q6 si el owner las contesta. Si Q1 = (b), el
   change se detiene acá hasta que se archive la 35c. Si Q2 cambia algún valor, se cambia en D1/D4, en la spec y en las
   tareas 1.2-1.5 antes de seguir. Verificar: `grep -c "Respuesta del owner (20"

@@ -361,6 +361,8 @@ entra en `apps/**`.
   **Recomendación: (a).** Es la misma clase que las filas 44 y 45, que el owner aprobó el 2026-11-27 y el
   2026-11-30. Cierra los dos pendientes que dejó la 45 (B5 y Q2), se limita a `apps/extension` y ninguna medición
   de 35b depende de él.
+
+  Respuesta del owner (2026-11-30): «Aprobado, Q1 a Q6 en a, avancemos». Q1 = (a), Q2 = (a), Q3 = (a), Q4 = (a), Q5 = (a), Q6 = (a).
 - **Q2 [no bloqueante] ¿Qué plazo para las llamadas a la API?**
   - (a) 15000 ms por operación; el refresh, 5000 ms por intento y 25000 ms por vuelo (D1, D4).
   - (b) 10000 ms por operación, igual que la restauración del SPA (ADR-020 §3).
