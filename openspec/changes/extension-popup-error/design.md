@@ -206,6 +206,8 @@ Las capturas van a `sim/` del change. El arnés sigue siendo de verificación; n
   **Recomendación: (a).** Es la misma clase que la fila 44, que el owner aprobó el 2026-11-27. Completa ese arreglo
   (el fallo que dejó a la vista la simulación) y son unas 11 tareas acotadas a `apps/extension`. Ninguna medición de
   35b depende de él.
+
+  Respuesta del owner (2026-11-30): (a). Literal: «Aprobado, Q1 a, Q2 a, Q3 a, avancemos».
 - **Q2 [no bloqueante] ¿Plazo para los mensajes que llaman a la API?**
   - (a) No en este change. Si hace falta, se agrega después con `AbortSignal` en `ExtensionApi`, para que el plazo
     corte la operación de verdad.
@@ -213,6 +215,8 @@ Las capturas van a `sim/` del change. El arnés sigue siendo de verificación; n
 
   **Recomendación: (a).** Un plazo que no aborta el `fetch` da errores falsos, y el `fetch` del navegador ya tiene
   su propio límite.
+
+  Respuesta del owner (2026-11-30): (a).
 - **Candidato futuro, junto con Q2 (B5):** un login que falla porque la API está caída (el fondo responde `!ok`)
   sigue mostrando «Revisa el correo y la contraseña». Queda fuera de alcance de este change.
 - **Q3 [no bloqueante] ¿La simulación condiciona la fusión?**
@@ -220,6 +224,8 @@ Las capturas van a `sim/` del change. El arnés sigue siendo de verificación; n
   - (b) No: alcanzan los tests de `lib/`.
 
   **Recomendación: (a).** El cableado del DOM (D6) solo se prueba ahí.
+
+  Respuesta del owner (2026-11-30): (a).
 
 ## Debate ronda 1
 

@@ -7,7 +7,7 @@ vigilan, se ve el rojo y se restaura. Las decisiones D1-D8 y el debate están en
 El orden es 1.1 → 1.2 → 2.1 → 2.2 → 2.3, con cada commit en verde (`extension:lint`, `typecheck` y `test`). Por eso
 `getSession` sigue vivo hasta la 2.3 (H1).
 
-- [ ] 0.1 [infra] La Q1 del `design.md` tiene respuesta del owner, anotada con fecha debajo de la Q1 en una línea
+- [x] 0.1 [infra] La Q1 del `design.md` tiene respuesta del owner, anotada con fecha debajo de la Q1 en una línea
   que empieza por «Respuesta del owner (AAAA-MM-DD):». Lo mismo con la Q2 y la Q3 si el owner las contesta. Si Q1 =
   (b), el change se detiene acá hasta que se archive la 35c. Verificar: `grep -c "Respuesta del owner (20"
   openspec/changes/extension-popup-error/design.md` devuelve al menos `1` (antes, `0`).
