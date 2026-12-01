@@ -106,5 +106,29 @@
   "logoutError": {
     "message": "Could not sign out. Try again.",
     "description": "Sign out error when the background does not respond"
+  },
+  "loginFailed": {
+    "message": "Could not sign in from the extension. Try again or sign in on the LinkVault website.",
+    "description": "Login error that is not about credentials (403, 404, unexpected response)"
+  },
+  "tooManyAttempts": {
+    "message": "Too many attempts. Wait a few minutes and try again.",
+    "description": "Login with 429: attempt limit"
+  },
+  "apiUnreachable": {
+    "message": "Could not reach LinkVault. Check your connection and try again.",
+    "description": "No connection to the API (login or save)"
+  },
+  "apiUnavailable": {
+    "message": "LinkVault is not responding right now. Try again in a few minutes.",
+    "description": "Login with the API down or past its deadline"
+  },
+  "saveUnconfirmed": {
+    "message": "We couldn't confirm the save. Press Save again: if it's already there, we'll tell you.",
+    "description": "Save past its deadline or with 5xx: the write may have reached the server"
+  },
+  "saveRateLimited": {
+    "message": "You saved many links in a row. Wait a few minutes and try again.",
+    "description": "Save with 429: too many saves in a row"
   }
 }

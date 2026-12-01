@@ -61,3 +61,14 @@ describe('normalizeBackgroundResult', () => {
     ).toEqual(unavailable);
   });
 });
+
+describe('normalizeBackgroundResult transport codes', () => {
+  it('normalizeBackgroundResult passes timeout, network_error and session_replaced codes through', () => {
+    for (const code of ['timeout', 'network_error', 'session_replaced']) {
+      const raw = { ok: false, error: { code, message: 'fixed' } };
+      const result = normalizeBackgroundResult(raw);
+      expect(result).toEqual(raw);
+      expect(result.ok === false && 'status' in result.error).toBe(false);
+    }
+  });
+});

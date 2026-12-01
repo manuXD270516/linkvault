@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ACTION_MESSAGE_KEYS } from './popup-state';
 
 interface LocaleEntry {
   message?: unknown;
@@ -26,6 +27,19 @@ describe('extension locales', () => {
         expect(
           typeof entry.message === 'string' && entry.message.trim() !== '',
           `empty message for ${key}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('every ACTION_MESSAGE_KEYS entry exists with a non empty message in es and en', () => {
+    for (const lang of ['es', 'en']) {
+      const locale = readLocale(lang);
+      for (const key of ACTION_MESSAGE_KEYS) {
+        const message = locale[key]?.message;
+        expect(
+          typeof message === 'string' && message.trim() !== '',
+          `${key} is missing or empty in ${lang}`,
         ).toBe(true);
       }
     }
