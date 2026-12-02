@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# Comprobación de solo lectura del host de staging (35b; fase 5 de docs/despliegue/RUNBOOK-DESPLIEGUE.md).
+# Corre en la máquina del operador (Git Bash, Linux o macOS) y la usa el comando /lv:staging-check.
+#
+# Uso:
+#   bash infra/staging/check-host.sh --ip <a.b.c.d> [--ssh <usuario>@<ip>] [--known-hosts <archivo>]
+#        [--dir /srv/linkvault-staging] [--commit <sha>] [--base <url>] [--skip-ports]
+#
+#   --ip           IP pública reservada. El nombre es <ip-con-guiones>.sslip.io salvo que se pase --base.
+#   --ssh          Destino SSH (el usuario de despliegue). Sin él, solo se hacen las comprobaciones de fuera.
+#   --known-hosts  known_hosts con la clave fijada del host (`<ip> ssh-ed25519 …`). Sin él, el de siempre.
+#                  Siempre con StrictHostKeyChecking=yes: una clave desconocida aborta, nunca se acepta sola.
+#   --commit       Commit desplegado: compara la suma de docker-compose.prod.yml del host con la de ese commit.
+#   --base         URL base alternativa (para probar el script contra un servidor local).
+#   --skip-ports   No prueba los puertos de datos (útil contra un servidor local que los tenga abiertos).
+#
+# Garantías: no escribe nada en el host ni en el repositorio, no lee ni imprime secretos (de .env.staging solo
+# mira los permisos; de ~/.docker/config.json solo cuenta si aparece ghcr.io) y no reintenta nada.
+# Salida: una fila por comprobación (`OK`, `FALLO` o `INFO`) y la última línea exacta
+# `STAGING-CHECK: OK (n)` o `STAGING-CHECK: FALLO (ids)`. Sale 0 solo si no hubo ningún FALLO.
+set -u
+
+IP='' SSH_DEST='' KNOWN_HOSTS='' DIR='/srv/linkvault-staging' COMMIT='' BASE='' SKIP_PORTS=0
+usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ip) IP="${2:-}"; shift 2 ;;
+    --ssh) SSH_DEST="${2:-}"; shift 2 ;;
+    --known-hosts) KNOWN_HOSTS="${2:-}"; shift 2 ;;
+    --dir) DIR="${2:-}"; shift 2 ;;
+    --commit) COMMIT="${2:-}"; shift 2 ;;
+    --base) BASE="${2:-}"; shift 2 ;;
+    --skip-ports) SKIP_PORTS=1; shift ;;
+    -h|--help) usage ;;
+    *) echo "argumento desconocido: $1" >&2; exit 2 ;;
+  esac
+done
+[[ "$IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || { echo "--ip <a.b.c.d> es obligatorio" >&2; exit 2; }
+case "$SSH_DEST" in -*) echo "--ssh no puede empezar por '-'" >&2; exit 2 ;; esac
+case "$DIR" in /*) ;; *) echo "--dir tiene que ser una ruta absoluta" >&2; exit 2 ;; esac
+[[ "$DIR" =~ ^[A-Za-z0-9/_.-]+$ ]] || { echo "--dir solo admite letras, números y / _ . -" >&2; exit 2; }
+[ -z "$KNOWN_HOSTS" ] || [ -f "$KNOWN_HOSTS" ] || { echo "no existe --known-hosts $KNOWN_HOSTS" >&2; exit 2; }
+
+NAME="${IP//./-}.sslip.io"
+[ -n "$BASE" ] || BASE="https://$NAME"
+BASE="${BASE%/}"
+HOSTPORT="${BASE#*://}"; HOSTPORT="${HOSTPORT%%/*}"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+FAILS='' PASSES=0
+
+row() { # id estado comprobación detalle
+  printf '| %-4s | %-5s | %s | %s |\n' "$1" "$2" "$3" "$4"
+  case "$2" in FALLO) FAILS="$FAILS $1" ;; OK) PASSES=$((PASSES + 1)) ;; esac
+}
+check() { if [ "$2" = 1 ]; then row "$1" OK "$3" "$4"; else row "$1" FALLO "$3" "$4"; fi; }
+fetch() { # ruta → $TMP/b (cuerpo), $TMP/h (cabeceras); imprime "código ip"
+  curl -sS --max-time 10 -D "$TMP/h" -o "$TMP/b" -w '%{http_code} %{remote_ip}' "$BASE$1" 2>/dev/null || echo "000 -"
+}
+header() { tr -d '\r' < "$TMP/h" | grep -i "^$1:" | head -1 | cut -d: -f2- | sed 's/^ *//'; }
+
+echo "Staging: $BASE (IP $IP)$( [ -n "$SSH_DEST" ] && echo ", host por SSH: $SSH_DEST")"
+echo
+echo '| id   | estado | comprobación | detalle |'
+echo '|------|-------|--------------|---------|'
+
+# --- Desde fuera -------------------------------------------------------------------------------------------
+read -r code rip <<<"$(fetch /)"
+ok=0; [ "$code" = 200 ] && grep -q '<lv-root' "$TMP/b" && ok=1
+check E1 "$ok" "\`/\` sirve el SPA" "HTTP $code$( [ "$ok" = 1 ] || echo ', sin <lv-root')"
+if [[ "$BASE" == https://*.sslip.io ]]; then
+  ok=0; [ "$rip" = "$IP" ] && ok=1
+  check E2 "$ok" "el nombre resuelve a la IP reservada" "remote_ip=$rip"
+fi
+
+read -r code _ <<<"$(fetch /login)"
+ok=0; [ "$code" = 200 ] && grep -q '<lv-root' "$TMP/b" && ok=1
+check E3 "$ok" "\`/login\` es el documento del SPA (35b 6.10)" "HTTP $code"
+
+read -r code _ <<<"$(fetch /api/users/me)"
+ct="$(header content-type)"
+ok=0; [ "$code" = 401 ] && [[ "$ct" == application/json* ]] && ok=1
+check E4 "$ok" "ruta protegida sin sesión da 401 JSON de \`api\`" "HTTP $code, ${ct:-sin content-type}"
+
+read -r code _ <<<"$(fetch /p/staging-check-no-existe)"
+ct="$(header content-type)"
+ok=0; [[ "$ct" == application/json* ]] && ok=1
+check E5 "$ok" "\`/p/…\` lo atiende \`api\` (JSON, no HTML; 35b 6.10)" "HTTP $code, ${ct:-sin content-type}"
+
+for p in /metrics /health /health/live; do
+  read -r code _ <<<"$(fetch "$p")"
+  ok=1; grep -qE '"status"|^# (HELP|TYPE) ' "$TMP/b" && ok=0
+  check "E6${p//[^a-z]/}" "$ok" "\`$p\` no es público (35b 9.5)" "HTTP $code$( [ "$ok" = 1 ] || echo ', devuelve el cuerpo de api')"
+done
+
+fetch /unirse >/dev/null
+rp="$(header referrer-policy)"
+ok=0; [ "$rp" = no-referrer ] && ok=1
+check E7 "$ok" "\`Referrer-Policy: no-referrer\` en el SPA (35b 6.11)" "${rp:-ausente}"
+for h in strict-transport-security content-security-policy x-frame-options x-content-type-options permissions-policy cross-origin-opener-policy; do
+  v="$(header "$h")"
+  row E7h INFO "cabecera \`$h\` (edge-security-headers, fase 9)" "${v:-ausente}"
+done
+
+if [[ "$BASE" == https://* ]]; then
+  issuer="$(openssl s_client -connect "$HOSTPORT" -servername "${HOSTPORT%%:*}" </dev/null 2>/dev/null \
+    | openssl x509 -noout -issuer 2>/dev/null | sed 's/^issuer=//')"
+  if [ -z "$issuer" ]; then row E8 FALLO "certificado TLS (35b 6.8-6.9)" "sin certificado"
+  elif echo "$issuer" | grep -qiE 'staging|fake'; then row E8 INFO "certificado TLS (35b 6.8-6.9)" "ACME staging: $issuer"
+  elif echo "$issuer" | grep -q "Let's Encrypt"; then row E8 OK "certificado TLS (35b 6.8-6.9)" "$issuer"
+  else row E8 FALLO "certificado TLS (35b 6.8-6.9)" "$issuer"; fi
+fi
+
+if [ "$SKIP_PORTS" = 0 ]; then
+  for port in 27017 6379 8080; do
+    # Solo la conexión TCP: con `curl telnet://`, un puerto abierto que no habla también acaba en tiempo agotado.
+    ok=1; timeout 4 bash -c "exec 3<>/dev/tcp/$IP/$port" 2>/dev/null && ok=0
+    check "E9" "$ok" "puerto $port cerrado desde fuera (35b 5.5)" "$( [ "$ok" = 1 ] && echo 'sin conexión' || echo 'ACEPTA conexiones')"
+  done
+fi
+
+# --- En el host, por SSH -------------------------------------------------------------------------------------
+if [ -n "$SSH_DEST" ]; then
+  SSH_OPTS=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10)
+  [ -n "$KNOWN_HOSTS" ] && SSH_OPTS+=(-o "UserKnownHostsFile=$KNOWN_HOSTS")
+
+  # SSH sin contraseña: el servidor no debe ofrecer `password` ni `keyboard-interactive`.
+  methods="$(ssh "${SSH_OPTS[@]}" -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive \
+    -- "$SSH_DEST" true 2>&1 | grep -o 'Permission denied ([^)]*)' | head -1)"
+  ok=0; [ -n "$methods" ] && ! echo "$methods" | grep -qE 'password|keyboard-interactive' && ok=1
+  check H1 "$ok" "SSH solo con clave (35b 5.4)" "${methods:-sin respuesta del servidor}"
+
+  # Script remoto: solo lecturas; imprime líneas CLAVE=valor y nunca contenidos de ficheros con secretos.
+  REMOTE=$(cat <<'EOF'
+set -u
+d="$1"
+echo "ENV_MODE=$(stat -c %a "$d/.env.staging" 2>/dev/null || echo missing)"
+echo "COMPOSE_SHA=$(sha256sum "$d/docker-compose.prod.yml" 2>/dev/null | cut -d' ' -f1)"
+echo "INCOMING=$(ls -d "$d"/.incoming-* 2>/dev/null | wc -l)"
+cfg="$HOME/.docker/config.json"
+n=0; [ -f "$cfg" ] && n=$(grep -c 'ghcr.io' "$cfg"); echo "GHCR_CRED=$n"
+ids=$(docker ps -q --filter "label=com.docker.compose.project.working_dir=$d")
+echo "CONTAINERS=$(echo "$ids" | grep -c .)"
+echo "NOT_HEALTHY=$(for i in $ids; do docker inspect -f '{{.Name}}={{if .State.Health}}{{.State.Health.Status}}{{else}}sin-healthcheck{{end}}' "$i"; done | grep -v '=healthy$' | sed 's#^/##' | tr '\n' ' ')"
+if command -v ss >/dev/null 2>&1; then
+  echo "LISTEN=$(ss -Htln | awk '{print $4}' | grep -vE '^(127\.|\[::1\]|::1)' | sed 's/.*://' | sort -un | tr '\n' ' ')"
+else echo "LISTEN=sin-ss"; fi
+echo "MEM=$(free -m | awk '/^Mem:/{printf "%d/%d", $3, $2}')"
+echo "META_HOST=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H 'Authorization: Bearer Oracle' http://169.254.169.254/opc/v2/instance/ 2>/dev/null)"
+for svc in api worker; do
+  c=$(docker ps -q --filter "label=com.docker.compose.project.working_dir=$d" --filter "label=com.docker.compose.service=$svc" | head -1)
+  if [ -z "$c" ]; then echo "META_$svc=sin-contenedor"; continue; fi
+  r=$(docker exec "$c" node -e "fetch('http://169.254.169.254/opc/v2/instance/',{signal:AbortSignal.timeout(3000)}).then(x=>console.log('http-'+x.status),e=>console.log('error'))" 2>/dev/null)
+  echo "META_$svc=${r:-error}"
+done
+EOF
+)
+  if ssh "${SSH_OPTS[@]}" -- "$SSH_DEST" bash -s -- "$DIR" <<<"$REMOTE" > "$TMP/r" 2>"$TMP/e"; then
+    get() { grep "^$1=" "$TMP/r" | head -1 | cut -d= -f2-; }
+    v=$(get ENV_MODE); ok=0; [ "$v" = 600 ] && ok=1
+    check H2 "$ok" "\`.env.staging\` con permisos 600 (35b 5.7)" "$v"
+    n=$(get CONTAINERS); bad=$(get NOT_HEALTHY); ok=0; [ "${n:-0}" -gt 0 ] && [ -z "${bad// /}" ] && ok=1
+    check H3 "$ok" "servicios de la pila \`healthy\` (35b 6.4)" "$n contenedores${bad:+; no healthy: $bad}"
+    v=$(get LISTEN); ok=1; for p in $v; do case "$p" in 22|80|443) ;; *) ok=0 ;; esac; done
+    check H4 "$ok" "fuera de loopback solo escuchan 22, 80 y 443" "${v:-nada}"
+    v=$(get GHCR_CRED); ok=0; [ "$v" = 0 ] && ok=1
+    check H5 "$ok" "sin credencial de ghcr.io guardada en el host (35b 6.4)" "apariciones: $v"
+    v=$(get INCOMING); row H6 INFO "versiones de configuración en el host (\`.incoming-*\`)" "$v"
+    v=$(get META_HOST); ok=0; [ -n "$v" ] && [ "$v" != 000 ] && ok=1
+    check H7 "$ok" "el host llega a la dirección de metadatos (control positivo, 35b 12.7)" "HTTP $v"
+    for svc in api worker; do
+      v=$(get "META_$svc"); ok=0; [ "$v" = error ] && ok=1
+      check H8 "$ok" "\`$svc\` no llega a la dirección de metadatos (35b 12.7)" "$v"
+    done
+    v=$(get MEM); used=${v%/*}; total=${v#*/}; ok=0
+    [ -n "$total" ] && [ "$total" -gt 0 ] && [ $((used * 100 / total)) -lt 75 ] && ok=1
+    check H9 "$ok" "memoria usada < 75 % (fase 4; medir en régimen)" "${used:-?} de ${total:-?} MiB"
+    if [ -n "$COMMIT" ]; then
+      want=$(git show "$COMMIT:docker-compose.prod.yml" 2>/dev/null | sha256sum | cut -d' ' -f1)
+      v=$(get COMPOSE_SHA); ok=0; [ -n "$v" ] && [ "$v" = "$want" ] && ok=1
+      check H10 "$ok" "\`docker-compose.prod.yml\` del host = el de \`$COMMIT\` (35b 6.4)" "$( [ "$ok" = 1 ] && echo coincide || echo "host ${v:0:12}…, commit ${want:0:12}…")"
+    fi
+  else
+    row H2 FALLO "conexión SSH al host" "$(tr -d '\r' < "$TMP/e" | grep -v '^$' | tail -1)"
+  fi
+fi
+
+echo
+if [ -z "$FAILS" ]; then echo "STAGING-CHECK: OK ($PASSES)"; exit 0; fi
+echo "STAGING-CHECK: FALLO ($(echo $FAILS | tr ' ' '\n' | sort -u | tr '\n' ' ' | sed 's/ $//'))"
+exit 1
