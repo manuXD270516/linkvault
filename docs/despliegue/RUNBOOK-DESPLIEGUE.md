@@ -50,12 +50,14 @@ respaldo y lo que endurece el plan.
 ensayo de reconstrucción 9.1-9.4 (`tasks.md` de 35b). Por eso el respaldo (C1) y el filtro de salida (C2) entran recién
 en la ventana posterior a la 11.6 (fase 8).
 
+Primer despliegue (staging-host-iac Q7, 2026-12-03): **se usa la alternativa escrita**, por decisión del owner. La corrida `42344081533` se deja vencer el 2026-12-07; el primer despliegue lanza `cd-staging` a mano sobre `main` fuera del modo de prueba, y desde entonces «la corrida de 6.3» es esa.
+
 **Plazo que corre:** GitHub deja relanzar jobs de una corrida hasta 30 días después de creada. La corrida `42344081533`
 (push de PR-1b, creada el 2026-11-07) vence el **2026-12-07**, y estas tareas la relanzan:
 
 | Tarea de 35b | Qué relanza | Alternativa si venció |
 |---|---|---|
-| 6.3 | El `preflight` (primer despliegue) | La alternativa escrita de 6.3: `cd-staging` a mano sobre `main` fuera del modo de prueba. **Desde entonces el plazo se cuenta desde esa corrida nueva.** Con el servidor sin crear al 2026-12-02, es el camino esperado |
+| 6.3 | El `preflight` (primer despliegue) | La alternativa escrita de 6.3: `cd-staging` a mano sobre `main` fuera del modo de prueba. **Desde entonces el plazo se cuenta desde esa corrida nueva.** Decidido por el owner el 2026-12-03 (Q7 de `staging-host-iac`): es el camino del primer despliegue |
 | 6.5, 6.6 y 6.7 | Solo el job de despliegue (token fuera de `ps`, inyección, clave del host) | Lo mismo sobre la corrida de 6.3 vigente; si también venció, una corrida nueva sobre `main` |
 | 9.4 | Solo el job de despliegue, tras reconstruir | Las dos órdenes del job desde la máquina del operador (`infra/README.md`, reconstrucción, paso 5) |
 | 11.6 | El job de despliegue de la corrida de 6.3 y después el de PR-2 | La vuelta atrás desde el host de 11.2, anotada |
@@ -267,8 +269,8 @@ de nombres coincide con los de la tabla de valores; y el directorio temporal ya 
 ## Fase 4: primer despliegue (Claude, con tu confirmación)
 
 1. Corrida desde una rama fuera del modo de prueba: no despliega (35b 6.2).
-2. **Primer despliegue real:** relanzar el `preflight` de la corrida `42344081533`, **antes del 2026-12-07** (35b 6.3,
-   con su alternativa escrita si vence el plazo; ver [Plazo que corre](#dónde-estamos)).
+2. **Primer despliegue real:** la alternativa escrita de 35b 6.3, decidida por el owner el 2026-12-03: `cd-staging`
+   a mano sobre `main` fuera del modo de prueba (ver [Plazo que corre](#dónde-estamos)).
 3. Host después del despliegue, memoria en régimen y falsaciones del token y de la clave del host: 35b 6.4-6.7.
 4. Nombre y TLS: primero contra ACME *staging*, después producción (35b 6.8-6.9). Enrutado y `Referrer-Policy`: 35b
    6.10-6.11.
@@ -663,7 +665,7 @@ cuando venza su retención (después de comprobar el paso 3), y volver a mirar *
 - [ ] Fase 1: cuenta, estimador en 0, pago por uso decidido, presupuesto con dos alertas, cuotas.
 - [ ] Fase 2: host creado y SSH endurecido.
 - [ ] Fase 3: secretos cargados y copia de `.env.staging` comprobada.
-- [ ] Fase 4: primer despliegue antes del 2026-12-07 (o la alternativa de 35b 6.3).
+- [ ] Fase 4: primer despliegue por la alternativa de 35b 6.3 (`cd-staging` a mano sobre `main`).
 - [ ] Fase 5: verificación sin login.
 - [ ] Fase 6: correo medido, IA real, monitor de respaldos creado.
 - [ ] Fase 7: ensayo 9.1-9.4 con la pila vacía, PR-2 de 35b fusionado en su ventana, 11.6.
