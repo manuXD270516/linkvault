@@ -1,0 +1,15 @@
+# Copiar a terraform.tfvars (que NO se versiona) y reemplazar cada <…>. Aquí solo marcadores: nunca valores reales.
+tenancy_ocid               = "<ocid-del-tenancy>"
+region                     = "<region-de-origen>"
+config_file_profile        = "<perfil-de-la-clave-de-api-de-la-sesion>"
+availability_domain_number = 1
+# fault_domain             = "FAULT-DOMAIN-1"   # opcional
+image_ocid                 = "<ocid-de-la-imagen-ubuntu-24.04-aarch64>"
+boot_volume_size_in_gbs    = 50
+admin_ssh_public_key       = "<ssh-ed25519 AAAA... comentario>"
+deploy_ssh_public_key      = "<ssh-ed25519 AAAA... sin comentario>"
+
+# Con la decisión de 35b 5.10 (tarea 3.8):
+governance_enabled  = false
+payg_budget_enabled = false
+# budget_alert_email = "<correo-para-las-alertas>"   # obligatorio solo con payg_budget_enabled

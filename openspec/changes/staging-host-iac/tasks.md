@@ -57,6 +57,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `rejects_private_key_as_deploy_key`, `rejects_non_ed25519_admin_key`, `requires_alert_email_when_payg`. Verificar:
   `terraform test` en verde; **falsación:** quitar la validación del volumen, ver `rejects_boot_volume_over_100` en rojo
   y restaurar.
+  Estado (2026-12-03): código listo; falta verificar con Terraform (no instalado). Escritos variables.tf, terraform.tfvars.example (solo marcadores) y tests/variables.tftest.hcl con los seis casos pedidos más accepts_valid_variables, rejects_deploy_key_with_comment y accepts_alert_email_when_payg. Pendiente: terraform test en verde y la falsación (quitar la validación del volumen, ver rejects_boot_volume_over_100 en rojo, restaurar).
 - [ ] 1.3 [infra] `network.tf` (D1): compartimento, VCN, IGW, tabla de rutas, lista de seguridad (TCP 22/80/443, ICMP
   3, salida libre), lista por defecto sin reglas, subred que usa solo esas. Primero `tests/network.tftest.hcl`:
   `security_list_opens_only_22_80_443`, `default_security_list_has_no_rules`,
