@@ -81,13 +81,13 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `terraform test` en verde; **falsación:** quitar el `count` del presupuesto deja `no_governance_by_default` en rojo;
   restaurar.
   Estado (2026-12-03): hecha. governance.tf y tests/governance.tftest.hcl con los cuatro casos pedidos; terraform test en verde. Por S6 (0.2): seis sentencias, Set a 2 OCPU, 12 GB y 200 GB con where request.ad = el dominio elegido y Zero en el resto con where request.ad != …; quota_limits_a1_to_2_ocpu_and_12_gb las comprueba una a una. Falsaciones, restauradas: el count del presupuesto reducido solo a governance_enabled deja no_governance_by_default (o el caso de solo gobernanza) en rojo; 12 GB cambiado a 24 deja quota_limits_a1_to_2_ocpu_and_12_gb en rojo.
-- [ ] 1.6 [infra] `cloud-init.yaml.tftpl` (D4: `write_files` del script con `encoding: b64` y `filebase64`,
+- [x] 1.6 [infra] `cloud-init.yaml.tftpl` (D4: `write_files` del script con `encoding: b64` y `filebase64`,
   `/etc/linkvault/host-setup.env` con las claves públicas, `runcmd` que ejecuta el script; sin `power_state`) y
   `outputs.tf` (`public_ip`, `instance_id`, `latest_ubuntu_image_id`). Caso nuevo en `tests/compute.tftest.hcl`:
   `user_data_carries_script_in_base64_and_no_private_key`. Verificar: `terraform test` en verde; el `user_data`
   renderizado, decodificado con `node` en el scratchpad, pasa `cloud-init schema -c <fichero>` en un contenedor
   `ubuntu:24.04` desechable, y su tamaño queda por debajo de 30 KB.
-  Estado (2026-12-03): código listo; verificado en parte; falta verificar con Terraform (no instalado). cloud-init.yaml.tftpl y outputs.tf escritos; el caso user_data_carries_script_in_base64_and_no_private_key y metadata_fits_in_32000_bytes están en tests/compute.tftest.hcl. Verificado sin Terraform: renderizada la plantilla con node (mismo reemplazo simple de ${...}), cloud-init schema -c en un contenedor ubuntu:24.04 da «Valid schema» y un YAML roto da rojo; por S9 (0.2) el metadata completo codificado (user_data en base64 + clave de admin + nombres de claves) mide 26 575 bytes frente a 32 000 (margen de unos 5 KB: el script solo puede crecer unos 3 KB antes de acercarse al límite). Pendiente: terraform test y que el user_data decodificado del plan pase el esquema.
+  Estado (2026-12-03): hecha. cloud-init.yaml.tftpl y outputs.tf; el caso user_data_carries_script_in_base64_and_no_private_key (y metadata_fits_in_32000_bytes) en tests/compute.tftest.hcl, en verde. Por S9 (0.2) se mide el metadata completo codificado contra 32 000 bytes: 26 575 bytes (margen de unos 5 KB; el script puede crecer unos 3 KB). La plantilla renderizada (con node, mismo reemplazo de ${…}) pasa cloud-init schema -c en un contenedor ubuntu:24.04 («Valid schema») y un YAML roto da rojo. Falsación: una línea PRIVATE KEY en la plantilla deja el caso en rojo; restaurada.
 - [ ] 1.7 [infra] `.gitignore` (patrones de D6) y `terraform fmt -recursive`. Verificar: `fmt -check -recursive` sale
   0; con `terraform.tfstate`, `terraform.tfvars`, `tfplan` e `imports.local.tf` vacíos creados en el directorio,
   `git status --porcelain` no lista ninguno; se borran.
