@@ -88,10 +88,10 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   renderizado, decodificado con `node` en el scratchpad, pasa `cloud-init schema -c <fichero>` en un contenedor
   `ubuntu:24.04` desechable, y su tamaño queda por debajo de 30 KB.
   Estado (2026-12-03): hecha. cloud-init.yaml.tftpl y outputs.tf; el caso user_data_carries_script_in_base64_and_no_private_key (y metadata_fits_in_32000_bytes) en tests/compute.tftest.hcl, en verde. Por S9 (0.2) se mide el metadata completo codificado contra 32 000 bytes: 26 575 bytes (margen de unos 5 KB; el script puede crecer unos 3 KB). La plantilla renderizada (con node, mismo reemplazo de ${…}) pasa cloud-init schema -c en un contenedor ubuntu:24.04 («Valid schema») y un YAML roto da rojo. Falsación: una línea PRIVATE KEY en la plantilla deja el caso en rojo; restaurada.
-- [ ] 1.7 [infra] `.gitignore` (patrones de D6) y `terraform fmt -recursive`. Verificar: `fmt -check -recursive` sale
+- [x] 1.7 [infra] `.gitignore` (patrones de D6) y `terraform fmt -recursive`. Verificar: `fmt -check -recursive` sale
   0; con `terraform.tfstate`, `terraform.tfvars`, `tfplan` e `imports.local.tf` vacíos creados en el directorio,
   `git status --porcelain` no lista ninguno; se borran.
-  Estado (2026-12-03): código listo; verificado en parte; falta verificar con Terraform (no instalado) el fmt -check -recursive. .gitignore en infra/staging/terraform/ con los patrones de D6. Verificado: con terraform.tfstate, terraform.tfstate.backup, terraform.tfvars, tfplan, staging.tfplan, imports.local.tf y .terraform/ vacíos creados en el directorio, git status --porcelain --untracked-files=all no lista ninguno (y terraform.tfvars.example sí aparece); falsado quitando el patrón *.tfstate (aparece el fichero) y restaurado; los ficheros de prueba se borraron.
+  Estado (2026-12-03): hecha. .gitignore en infra/staging/terraform/ con los patrones de D6. terraform fmt -check -recursive sale 0. Con terraform.tfstate (y .backup), terraform.tfvars, tfplan, staging.tfplan, imports.local.tf y .terraform/ vacíos creados, git status --porcelain --untracked-files=all no lista ninguno (terraform.tfvars.example sí aparece); falsado quitando *.tfstate (aparece) y restaurado; los ficheros de prueba se borraron.
 
 ## 2. Scripts, comprobación y README mínimo
 
