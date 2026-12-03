@@ -80,6 +80,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `budget_with_actual_and_forecast_alerts_when_payg`, `quota_limits_a1_to_2_ocpu_and_12_gb`. Verificar:
   `terraform test` en verde; **falsación:** quitar el `count` del presupuesto deja `no_governance_by_default` en rojo;
   restaurar.
+  Estado (2026-12-03): código listo; falta verificar con Terraform (no instalado). governance.tf con oci_limits_quota (count sobre governance_enabled) y presupuesto de 1 con alertas ACTUAL y FORECAST al 100 % (count sobre los dos interruptores). Por S6 (0.2): las sentencias fijan 2 OCPU, 12 GB y 200 GB en el dominio elegido (where request.ad = ...) y Zero en el resto (where request.ad != ...); el caso quota_limits_a1_to_2_ocpu_and_12_gb comprueba las seis sentencias. Tests en tests/governance.tftest.hcl. Pendiente: terraform test y la falsación (quitar el count del presupuesto deja no_governance_by_default en rojo).
 - [ ] 1.6 [infra] `cloud-init.yaml.tftpl` (D4: `write_files` del script con `encoding: b64` y `filebase64`,
   `/etc/linkvault/host-setup.env` con las claves públicas, `runcmd` que ejecuta el script; sin `power_state`) y
   `outputs.tf` (`public_ip`, `instance_id`, `latest_ubuntu_image_id`). Caso nuevo en `tests/compute.tftest.hcl`:
