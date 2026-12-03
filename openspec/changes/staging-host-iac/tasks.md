@@ -88,7 +88,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
 
 ## 2. Scripts, comprobación y README mínimo
 
-- [ ] 2.1 [infra] `host-setup.sh`, función `main` y pasos 1-6 de D4: `set -Eeuo pipefail`, `STEP` asignado antes de cada paso (C4), `DPkg::Lock::Timeout=600`,
+- [x] 2.1 [infra] `host-setup.sh`, función `main` y pasos 1-6 de D4: `set -Eeuo pipefail`, `STEP` asignado antes de cada paso (C4), `DPkg::Lock::Timeout=600`,
   lectura de `host-setup.env` línea a línea sin `source` (N8), UTC, actualización, `iptables` con las dos ramas (sin
   cadenas `DOCKER*` ni `f2b-*` en `iptables-save`: `save`; con ellas: edición de `rules.v4` validada con
   `iptables-restore --test` e `-I` en vivo; N9), fallo si INPUT no tiene `REJECT`, Docker oficial, `fail2ban`,
@@ -98,6 +98,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   cadena `f2b-sshd` cargada no llama a `save` (`no_save_with_foreign_chains`, con un `netfilter-persistent` falso
   que registra la llamada); un `host-setup.env` con `DEPLOY_SSH_PUBLIC_KEY=$(touch /tmp/x)` se rechaza sin crear
   `/tmp/x` (`rejects_malformed_env_line`).
+  Estado (2026-12-03): hecha. Casos en infra/staging/terraform/script-tests/host-setup.container-test.sh (contenedor ubuntu:24.04 con NET_ADMIN, lanzados por host-setup.test.sh): firewall_adds_rules_before_reject, firewall_is_idempotent, firewall_edits_file_with_foreign_chains, no_save_with_foreign_chains, fails_without_reject, rejects_malformed_env_line y accepts_valid_env_line, y bash -n. Rojo inicial con el script ausente; falsados (regex de cadenas ajenas, comprobación de REJECT, validación del env, idempotencia -C) y restaurados.
 - [ ] 2.2 [infra] `host-setup.sh`, pasos 7-11 de D4 y lo transversal: autoinstalación en
   `/usr/local/sbin/linkvault-host-setup.sh` (N1), `trap … ERR` con `LINKVAULT-HOST-SETUP-FAILED step=<n>` (N7),
   `deploy`, `01-linkvault.conf` con `sshd -t` antes de reiniciar, `/srv/linkvault-staging`, las dos unidades
