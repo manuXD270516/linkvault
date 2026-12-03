@@ -132,12 +132,13 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `accepts_create_only_plan`. Verificar: los doce casos dan el código esperado y ninguna salida contiene un valor del
   plan (`node` busca los valores sintéticos en la salida).
   Estado (2026-12-03): hecha. script-tests/plan-check.test.mjs con 27 casos sobre planes JSON sintéticos: los doce pedidos (rejects_delete, rejects_replace, rejects_source_details_change_without_rebuild, allows_source_details_change_with_rebuild, rejects_resource_type_outside_allowlist, rejects_shape_change, rejects_second_instance, rejects_auto_retries_enabled, accepts_refresh_only_with_source_drift, allows_delete_of_governance_resource_with_flag, rejects_allow_delete_outside_governance, accepts_create_only_plan) y quince más (vpus, volumen conservado, retries_config_file por S1, etc.); ninguna salida contiene el valor centinela de los planes. Rojo inicial sin el script (27 fallos); falsadas nueve reglas y restauradas. Supuestos de forma del JSON a confirmar con el primer plan real (3.2): boot_volume_vpus_per_gb e is_preserve_boot_volume_enabled dentro de source_details, preserve_boot_volume en la raíz de la instancia; en un plan --refresh-only la instancia puede faltar en planned_values (se admite).
-- [ ] 2.5 [infra] `host-key.sh` (D5) con `--from-file` (por defecto) e `--instance` (opcional, CLI). Casos con
+- [x] 2.5 [infra] `host-key.sh` (D5) con `--from-file` (por defecto) e `--instance` (opcional, CLI). Casos con
   historiales sintéticos (claves generadas en el momento con `ssh-keygen`): `fails_without_setup_marker`,
   `fails_with_setup_error` (marca `LINKVAULT-HOST-SETUP-FAILED`), `fails_with_failed_marker_after_ok` (una ejecución
   posterior fallida pesa más que una marca de éxito anterior), `fails_with_two_ed25519_lines`, `fails_without_host_key_block`,
   `prints_key_and_fingerprint_with_one_line`. Verificar: los seis casos dan la salida y el código esperados; el script
   no tiene bucles de espera ni reintentos (`node -e`).
+  Estado (2026-12-03): hecha. infra/staging/host-key.sh y script-tests/host-key.test.sh (claves generadas con ssh-keygen en el momento, historiales con CRLF): los seis casos pedidos más fails_with_cloud_init_error_after_ok, accepts_ok_after_an_earlier_failed_run (gana la última marca), usos incorrectos y has_no_wait_loops_or_retries (node). Rojo inicial sin el script; falsados (última marca, dos claves, sin OK, un sleep) y restaurados. --instance quedó implementado pero sin probar contra la CLI (prohibida); solo se prueba la validación del OCID.
 - [ ] 2.6 [infra] `check-host.sh --phase host|stack` (por defecto `stack`), parte de fuera: E9 y P1 clasificada por el
   error del sistema con `timeout 6 bash -c 'exec 3<>/dev/tcp/<ip>/<p>' 2>&1` («Connection refused» = OK; «No route to
   host» o plazo = FALLO), `nc -vz -w5` como alternativa y `curl` solo como respaldo (C3). Verificar los tres casos
