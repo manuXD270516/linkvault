@@ -10,11 +10,14 @@ corte de costo de la [fase 1](#fase-1-cuenta-y-reglas-de-costo-vos).
 pero **sin fusionar ni desplegar**: faltan los destinos y el monitor que crea el dueño (fases 6 y 8), el ensayo en el host (fase 9). **No terminado hasta que la fase 9 cierre con una
 restauración probada en el host.**
 
-**Estado al 2026-11-16:** sin desplegar. El destino está a medio preparar por el change `staging-host` (35b). La
-decisión de plataforma y sus condiciones están en [DECISION-DESPLIEGUE.md](DECISION-DESPLIEGUE.md). El estado de cada
-fase se marca **acá**, en la [lista de cierre](#cierre-del-despliegue); [`despliegue.json`](despliegue.json) solo se
-actualiza al cierre. Este documento no se fusiona a `main` hasta la ventana del PR-2 de 35b: mientras tanto se lee
-desde la rama `docs/estrategia-despliegue`.
+**Estado al 2026-12-02:** sin desplegar; la fase 0 está hecha y la 1 y la 2 esperan al owner (servidor de Oracle,
+pago por uso). El destino está a medio preparar por el change `staging-host` (35b). La decisión de plataforma y sus
+condiciones están en [DECISION-DESPLIEGUE.md](DECISION-DESPLIEGUE.md). El estado de cada fase se marca **acá**, en la
+[lista de cierre](#cierre-del-despliegue); [`despliegue.json`](despliegue.json) solo se actualiza al cierre.
+
+**Comprobación automática:** `/lv:staging-check <ip>` (o `bash infra/staging/check-host.sh`) corre de una vez las
+comprobaciones de solo lectura de las fases 4, 5 y 9 que se hacen desde fuera y por SSH, y termina en
+`STAGING-CHECK: OK` o `FALLO (ids)`. Se usa tras cada despliegue y en la revisión semanal.
 
 **Este runbook no repite el de Oracle.** Los pasos de consola están en
 [`docs/runbooks/oracle-cloud-a1.md`](../runbooks/oracle-cloud-a1.md) (citado como «runbook de Oracle §N»), cómo está
@@ -55,7 +58,7 @@ en la ventana posterior a la 11.6 (fase 8).
 
 | Tarea de 35b | Qué relanza | Alternativa si venció |
 |---|---|---|
-| 6.3 | El `preflight` (primer despliegue) | La alternativa escrita de 6.3: `cd-staging` a mano sobre `main` fuera del modo de prueba. **Desde entonces el plazo se cuenta desde esa corrida nueva** |
+| 6.3 | El `preflight` (primer despliegue) | La alternativa escrita de 6.3: `cd-staging` a mano sobre `main` fuera del modo de prueba. **Desde entonces el plazo se cuenta desde esa corrida nueva.** Con el servidor sin crear al 2026-12-02, es el camino esperado |
 | 6.5, 6.6 y 6.7 | Solo el job de despliegue (token fuera de `ps`, inyección, clave del host) | Lo mismo sobre la corrida de 6.3 vigente; si también venció, una corrida nueva sobre `main` |
 | 9.4 | Solo el job de despliegue, tras reconstruir | Las dos órdenes del job desde la máquina del operador (`infra/README.md`, reconstrucción, paso 5) |
 | 11.6 | El job de despliegue de la corrida de 6.3 y después el de PR-2 | La vuelta atrás desde el host de 11.2, anotada |
@@ -145,22 +148,18 @@ Ya está casi todo hecho; se comprueba que siga así.
 ## Fase 1: cuenta y reglas de costo (Vos)
 
 1. **Cuenta y MFA:** runbook de Oracle §0-2. La región de origen es definitiva.
-2. **Estimador, antes de cualquier pago por uso (nuevo).** En el [estimador de costos de Oracle](https://www.oracle.com/cloud/costestimator.html),
-   cargá exactamente lo del plan: A1 con 2 OCPU y 12 GB, un volumen de arranque de 50 a 100 GB, una IP pública
-   reservada y Object Storage Standard por debajo de 10 GB. Anotá fuera del repositorio el total. **Si no es 0, regla
-   de corte 3.**
-3. **Pago por uso (35b 5.10, decisión tuya).** El panel recomienda pasar, para evitar la reclamación por
-   inactividad (que esa exención exista es la Q5) y por una posible prioridad de capacidad A1. Esa prioridad es un
-   **supuesto**: la afirma el runbook de Oracle, no una fuente oficial citada. Runbook de Oracle §11 y §13.2, con dos
-   correcciones: en pago por uso **no** hay 4/24 gratis (la cifra es 2/12 para todas las cuentas), y el presupuesto se
-   crea con las dos alertas del paso 4. Si decidís no pasar, anotá por escrito que aceptás el riesgo de reclamación.
-4. **Presupuesto con dos alertas (endurece §11).** *Billing & Cost Management → Budgets → Create Budget*, sobre el
-   tenancy, importe 1 en la moneda de la cuenta. Dos reglas de alerta por correo: una de tipo **real** al 100 % y una
-   de tipo **pronóstico** al 100 %.
-5. **Cuotas de compartimento (nuevo).** *Governance & Administration → Quota Policies → Create Quota Policy*, en el
-   compartimento raíz. Lo que se busca: cero en toda familia de cómputo salvo A1, A1 con tope de 2 OCPU y 12 GB, y
-   volúmenes con tope de 200 GB. Una forma de escribirlo (los nombres exactos de cada cuota se confirman en la vista
-   previa de la consola o en *Limits, Quotas and Usage*; si alguno no existe, se busca su nombre ahí):
+2. **Pago por uso (35b 5.10, decisión tuya):** el procedimiento entero está en el runbook de Oracle §11, en orden
+   (estimador antes de pasar, presupuesto de 1 con alertas real y de pronóstico en el mismo momento, cuotas y la
+   exención de inactividad). Acá solo van las reglas de corte que lo acompañan y las sentencias de las cuotas. El panel
+   recomienda pasar, para evitar la reclamación por inactividad (que esa exención exista es la Q5) y por una posible
+   prioridad de capacidad A1, que es un **supuesto** sin fuente oficial citada. En pago por uso **no** hay 4/24 gratis:
+   la cifra es 2/12 para todas las cuentas. Si el estimador no da 0, **regla de corte 3**. Si decidís no pasar, anotá
+   por escrito que aceptás el riesgo de reclamación.
+3. **Sentencias de las cuotas (§11.4 del runbook de Oracle).** *Governance & Administration → Quota Policies → Create
+   Quota Policy*, en el compartimento raíz. Lo que se busca: cero en toda familia de cómputo salvo A1, A1 con tope de 2
+   OCPU y 12 GB, y volúmenes con tope de 200 GB. Una forma de escribirlo (los nombres exactos de cada cuota se
+   confirman en la vista previa de la consola o en *Limits, Quotas and Usage*; si alguno no existe, se busca su nombre
+   ahí):
 
    ```text
    zero compute-core quotas in tenancy
@@ -172,9 +171,7 @@ Ya está casi todo hecho; se comprueba que siga así.
 
    Las cuotas no frenan los GB ni las peticiones de Object Storage: eso lo vigila el respaldo con su tope de tamaño
    (fase 8) y la revisión mensual de consumo ([Mantenimiento](#mantenimiento)).
-6. **Exención de inactividad (Q5).** Buscá en la documentación de Always Free de Oracle, o preguntá a soporte, si una
-   cuenta de pago por uso queda exenta de la reclamación de instancias inactivas. Guardá la respuesta fuera del
-   repositorio, sin datos de la cuenta. No bloquea las fases 2 a 9; bloquea la 10.
+4. **Exención de inactividad (Q5, §11.5 del runbook de Oracle):** no bloquea las fases 2 a 9; bloquea la 10.
 
 **Terminada cuando:** *Budgets* muestra el presupuesto de 1 con dos reglas (real y pronóstico); *Quota Policies*
 muestra la política; *Limits, Quotas and Usage* muestra disponibilidad 2 para los núcleos A1 y 0 para las demás
@@ -186,18 +183,9 @@ familias de cómputo; el total del estimador anotado es 0; la decisión de 5.10 
    (instancia 2/12 con IP reservada, Docker oficial, usuario `deploy`, 22/80/443 en las dos capas, clave del host
    desde la consola). Si sale «Out of host capacity», runbook de Oracle §6; tras tres días, regla de corte 1.
 2. **Regla de la dirección de metadatos:** 35b 12.7 (`infra/README.md`, «Redes de la pila y dirección de metadatos»).
-3. **SSH endurecido (nuevo, cambio C3).** En el host, por SSH con tu usuario de administración. Limitar quién entra
-   (reemplazá `<usuario-admin>` por el tuyo; en la imagen de Oracle es `ubuntu`):
-
-   ```bash
-   echo 'AllowUsers <usuario-admin> deploy' | sudo tee -a /etc/ssh/sshd_config.d/99-linkvault.conf
-   ```
-
-   ```bash
-   sudo sshd -t && sudo systemctl restart ssh
-   ```
-
-   Limitar los intentos fallidos:
+3. **SSH endurecido (cambio C3).** `AllowUsers` ya va en el `01-linkvault.conf` del runbook de Oracle §10, junto con
+   el resto de la configuración de SSH (el nombre empieza por `01-` porque en `sshd` gana el primer valor leído).
+   Además, limitar los intentos fallidos:
 
    ```bash
    sudo apt-get install -y fail2ban
@@ -308,17 +296,28 @@ margen, y se revisa antes de seguir). La cifra queda anotada en 35b 6.4.
 
 ## Fase 5: verificación sin login (Claude)
 
-| # | Comprobación | Resultado esperado |
-|---|---|---|
-| 1 | `curl -s -o /dev/null -w "%{http_code}\n" "$BASE/"` | `200` |
-| 2 | `curl -s -o /dev/null -w "%{http_code}\n" "$BASE/api/users/me"` (ruta protegida, sin sesión) | `401` |
-| 3 | Atajos de desarrollo apagados: el `check-env-file.mjs` de la fase 3.4 repetido con la imagen de `api` en vez de la de Node (abajo). Revisa IA `mock`, correo `capture` y claves de desarrollo. La semilla de demostración es un target de Nx (`api:seed-demo`) que el despliegue nunca ejecuta | `all checks passed` |
-| 4 | `/metrics`, `/health` y `/health/live` desde fuera (35b 9.5) | Ninguno devuelve el cuerpo de `api` |
-| 5 | `curl -sI "$BASE/unirse"` | Hoy: `Referrer-Policy: no-referrer`. Las demás cabeceras llegan con `edge-security-headers` y se comprueban una por una en la fase 9 |
-| 6 | Puertos de datos desde fuera (35b 5.5), un bloque por puerto, abajo | Los tres fallan (sin conexión) |
-| 7 | En el host, `sudo ss -tlnp` | Fuera de loopback (`127.0.0.0/8`, `::1`) solo escuchan 22, 80 y 443 |
-| 8 | Regla de metadatos (35b 12.7) | Ningún contenedor llega a la dirección de metadatos; el host sí |
-| 9 | Códigos de invitación fuera de los logs (35b 9.6) | No aparecen |
+Casi toda la fase es una sola orden, desde tu PC (Git Bash) o con `/lv:staging-check <ip>`, que además fija la clave del
+host por su huella antes de conectar:
+
+```bash
+bash infra/staging/check-host.sh --ip <ip> --ssh deploy@<ip> --known-hosts <known_hosts fijado> --commit <sha desplegado>
+```
+
+| # | Comprobación | Filas del script | Resultado esperado |
+|---|---|---|---|
+| 1 | La raíz sirve el SPA y `/login` también | E1, E3 | `200` con `<lv-root` |
+| 2 | Ruta protegida sin sesión (`/api/users/me`) | E4 | `401` JSON de `api` |
+| 3 | Atajos de desarrollo apagados (a mano, abajo) | — | `all checks passed` |
+| 4 | `/metrics`, `/health` y `/health/live` desde fuera (35b 9.5) | E6 | Ninguno devuelve el cuerpo de `api` |
+| 5 | `Referrer-Policy` en `/unirse`; las demás cabeceras, informativas hasta la fase 9 | E7, E7h | `no-referrer` |
+| 6 | Puertos de datos desde fuera: 27017, 6379 y 8080 (35b 5.5) | E9 | Sin conexión |
+| 7 | En el host, fuera de loopback solo escuchan 22, 80 y 443 | H4 | Solo esos tres |
+| 8 | Regla de metadatos (35b 12.7) | H7, H8 | El host llega; `api` y `worker` no |
+| 9 | Códigos de invitación fuera de los logs (35b 9.6, a mano) | — | No aparecen |
+
+El script también comprueba el nombre contra la IP (E2), el emisor del certificado (E8), SSH solo con clave (H1), los
+permisos de `.env.staging` (H2), los servicios `healthy` (H3), que no quede credencial de `ghcr.io` (H5), la memoria
+(H9) y el compose del commit desplegado (H10). Solo lee: no usa `sudo`, no imprime secretos ni reintenta.
 
 Fila 3, en el host: los mismos pasos de la fase 3.4 (clonar en `$TMP`, correr y borrar), con `<commit>` el
 desplegado. Lo único que cambia es la orden del medio:
@@ -327,37 +326,14 @@ desplegado. Lo único que cambia es la orden del medio:
 docker run --rm --network none --read-only --user "$(id -u):$(id -g)" -v "$TMP/repo":/repo:ro -v /srv/linkvault-staging/.env.staging:/env/.env.staging:ro -w /repo --entrypoint node "$($DC images -q api)" infra/ci/check-env-file.mjs /env/.env.staging
 ```
 
-Fila 6, desde tu PC (Git Bash); cada orden tiene que **fallar** (tiempo agotado o conexión rechazada):
-
-```bash
-curl -sv --max-time 3 telnet://<ip>:27017
-```
-
-```bash
-curl -sv --max-time 3 telnet://<ip>:6379
-```
-
-```bash
-curl -sv --max-time 3 telnet://<ip>:8080
-```
-
-O desde PowerShell, con `TcpTestSucceeded : False` en cada uno:
-
-```powershell
-Test-NetConnection <ip> -Port 27017
-```
-
-```powershell
-Test-NetConnection <ip> -Port 6379
-```
-
-```powershell
-Test-NetConnection <ip> -Port 8080
-```
+**Ojo si probás los puertos a mano:** `curl telnet://<ip>:<puerto>` también agota el tiempo cuando el puerto **está
+abierto** y no contesta (Mongo y Redis no hablan primero), así que su código de salida no distingue. Mirá si `-v`
+dice `Connected to`, o usá `Test-NetConnection <ip> -Port <puerto>` en PowerShell (`TcpTestSucceeded : False`).
 
 **Regla de corte:** si 2, 4, 6, 7 u 8 no coinciden, parate (regla 5).
 
-**Terminada cuando:** las nueve filas coinciden, con las salidas guardadas en la nota del grupo 6 o 9 de 35b.
+**Terminada cuando:** `check-host.sh` termina en `STAGING-CHECK: OK` (o sus únicos fallos son de fases posteriores,
+anotados), las filas 3 y 9 coinciden, y la tabla queda guardada en la nota del grupo 6 o 9 de 35b.
 
 ## Fase 6: servicios externos (Vos)
 
@@ -524,7 +500,7 @@ personas de la lista del host, y el primer respaldo con invitados aparece en los
    llegó a los dos destinos. Nada se despliega entre las 06:15 y las 08:45 UTC (franja del respaldo). El script corre después del despliegue, con la vuelta atrás de la base a mano.
 3. El push a `main` dispara `cd-staging`: construye, verifica, publica por digest y despliega por SSH (`deploy.sh`).
    Ventanas de fusión: las que fije el owner (35b, ADR-056 §1 para `enrichment-egress-guard`).
-4. Repetir las filas 1, 2 y 4 de la fase 5 y mirar el reporte de la corrida.
+4. `/lv:staging-check <ip>` (fase 5) con `--commit` el recién desplegado, y mirar el reporte de la corrida.
 5. Versión: las releases las define 35c (`verify-reusable-workflow`); hasta entonces, la identidad es el `sha-<12>`.
 
 ## Volver atrás
@@ -624,6 +600,7 @@ Revisá esta tabla cuando Oracle anuncie cambios de Always Free y en la revisió
 | Tarea | Frecuencia |
 |---|---|
 | Mirar el monitor de respaldos (los avisos llegan solos; esto es comprobar que el monitor sigue vivo) | Semanal |
+| `/lv:staging-check <ip>`: superficie expuesta, servicios `healthy`, memoria y regla de metadatos | Semanal y tras cada despliegue |
 | Restaurar un respaldo en una pila limpia, en el host (ver [Respaldos](#respaldos)) | Mensual |
 | Poda de los repositorios con la credencial de poda, desde tu PC (sesión mensual de `docs/RUNBOOK.md`) | Mensual |
 | Verificación de las copias desde la PC (`restic snapshots`) | Quincenal (5 minutos) |

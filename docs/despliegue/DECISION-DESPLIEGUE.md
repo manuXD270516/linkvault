@@ -13,7 +13,7 @@ parámetros y la decisión, sin secretos, están en [`despliegue.json`](desplieg
 la raíz porque un archivo en la raíz dispararía `cd-staging` al fusionarse (`docs/**` está en su `paths-ignore`). El
 estado por fase vive en el runbook; el JSON solo se actualiza al cierre.
 
-**Estado:** propuesta, pendiente de aprobación del owner. No reemplaza a ningún ADR: confirma el destino de
+**Estado:** aprobada por el owner el 2026-11-18 («Aprobada»); Q1-Q6 respondidas el mismo día con las recomendaciones. No reemplaza a ningún ADR: confirma el destino de
 [ADR-051](../adr/ADR-051.md) y le agrega condiciones. Lo que enmienda a ADR-051 §2 («sin copias de seguridad de datos»)
 entra al repositorio por el change de respaldo y su ADR (ver [Cambios de código](#cambios-de-código-que-el-despliegue-necesita)),
 no por este documento.
@@ -282,11 +282,14 @@ Su lugar en el plan es la Q1.
 
 ### C4. Correcciones del runbook de Oracle
 
-- [ ] `[infra]` `docs/runbooks/oracle-cloud-a1.md` §11 y §13.2: quitar «en PAYG Oracle mantiene 4 OCPU / 24 GB
+- [x] `[infra]` `docs/runbooks/oracle-cloud-a1.md` §11 y §13.2: quitar «en PAYG Oracle mantiene 4 OCPU / 24 GB
   gratuitos», sumar las cuotas de compartimento, la alerta de pronóstico, el estimador antes de pasar y la regla de
   confirmar la exención de inactividad; cambiar «alerta a 1 €» por «alerta de 1 en la moneda de la cuenta» (§11, §13.2
   y la lista de comprobación), y marcar como supuesto que el pago por uso dé prioridad de capacidad A1. Verificar con
   `node -e` que ya no aparecen «4 OCPU / 24 GB gratuitos» ni «1 €», y sí cada paso nuevo.
+  Estado (2026-11-25): hecho en la rama `docs/oracle-runbook-c4`: §11 pasos 11.1-11.5, §13.2 y la lista de
+  comprobación; el `node -e` da 0 apariciones de las dos frases y encuentra estimador, pronóstico, cuotas, exención,
+  «moneda de la cuenta» y el supuesto de capacidad.
 - [ ] `[infra]` Nota para 35b, sin editarla desde acá: la vuelta atrás sin GitHub de la 11.2 tiene el mismo hueco que
   corrige el runbook de esta propuesta. Si la imagen anterior ya no está en el host, el `up` falla sin credencial del
   registro; hace falta comprobarla con `docker image ls` y, si falta, `docker login` con el token por la entrada
@@ -303,7 +306,17 @@ Su lugar en el plan es la Q1.
 - El owner quiere eliminar la tarjeta de la cuenta, o cambia el presupuesto.
 - Una medición real (6.4) muestra que la pila no entra en 12 GB.
 
-## Preguntas abiertas para el owner
+## Preguntas para el owner
+
+**Respuestas del owner, 2026-11-18:** «Toma las recomendaciones».
+- **Q1:** (a), change propio `staging-backups`.
+- **Q2:** (a), si se verifica sin tarjeta y con bloqueo de objetos; si no, (b).
+- **Q3:** (a), 7 diarios y 4 semanales.
+- **Q4:** (a), nocturno, con revisión a las dos semanas.
+- **Q5:** (a), y si no hay respuesta en una semana, (b). Lo hace el owner.
+- **Q6:** (a), el SSH en 35b.
+
+Las opciones se conservan abajo como registro.
 
 **Q1. ¿Dónde va el respaldo en el plan?** **[bloqueante para abrir el change de respaldo]**
 (a) Change propio (`staging-backups`) con una excepción a la precedencia de la fila 35 (ADR-048), fusionado en la misma

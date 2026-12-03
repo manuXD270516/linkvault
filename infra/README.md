@@ -191,7 +191,7 @@ paquete `docker.io` de Ubuntu: `infra/deploy/check-image-platforms.sh`, que `dep
 ### Usuario de despliegue
 
 Un usuario dedicado, **solo con clave**, shell `bash` y en el grupo `docker`. Estar en `docker` **equivale a root** en el
-host (ADR-051 §4). SSH sin contraseñas ni `root` (`/etc/ssh/sshd_config.d/99-linkvault.conf`). Runbook:
+host (ADR-051 §4). SSH sin contraseñas ni `root` y con `AllowUsers` (`/etc/ssh/sshd_config.d/01-linkvault.conf`: el primer valor leído gana, así que va antes que el `50-cloud-init.conf` de la imagen). Runbook:
 [§10](../docs/runbooks/oracle-cloud-a1.md#10-docker-y-usuario-de-despliegue).
 
 - Secretos: `STAGING_SSH_USER` (el nombre) y `STAGING_SSH_KEY` (la clave **privada** `ed25519` de despliegue, sin frase

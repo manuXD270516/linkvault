@@ -125,12 +125,16 @@ de la VCN. Hay que abrir en las dos o no llega nada.
 **Capa 2 — iptables en la instancia** (por SSH, paso 9):
 
 ```bash
-sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
-sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+N=$(sudo iptables -L INPUT --line-numbers | awk '/REJECT/ {print $1; exit}')   # posición del REJECT final
+sudo iptables -I INPUT "$N" -m state --state NEW -p tcp --dport 443 -j ACCEPT
+sudo iptables -I INPUT "$N" -m state --state NEW -p tcp --dport 80 -j ACCEPT
 sudo netfilter-persistent save        # lo guarda en /etc/iptables/rules.v4
 sudo iptables -S INPUT                # comprueba que las reglas de 80 y 443 van ANTES del REJECT final
 ```
 
+Las reglas se insertan justo antes del `REJECT`, sea cual sea su posición en tu imagen (muchas guías dicen «posición 6»,
+que solo vale si la imagen trae exactamente cinco reglas antes). Haz este paso **antes de instalar Docker** (paso 10):
+`netfilter-persistent save` con Docker instalado guardaría también las cadenas que Docker regenera en cada arranque.
 No uses `ufw` en estas imágenes: choca con las reglas de Oracle. Comprueba tras un reinicio (`sudo reboot`) que las
 reglas siguen (35b lo verifica en la tarea 5.5).
 
@@ -159,6 +163,12 @@ Una IP efímera cambia si recreas la instancia; staging necesita una fija (el no
 ssh -i $HOME\.ssh\linkvault_oci_admin ubuntu@<IP-reservada>
 ```
 
+**Clave del host, antes de nada más (sin fiarte de la red):** en la consola de Oracle, instancia → *More actions →
+Console history → Capture*, y copia la línea `ssh-ed25519 …` que hay entre `-----BEGIN SSH HOST KEY KEYS-----` y
+`-----END SSH HOST KEY KEYS-----`. Hazlo **antes del primer reinicio**: cloud-init la imprime solo en el primer
+arranque, y tras el `reboot` de abajo puede no estar ya en el historial. Compárala con la huella que te mostró `ssh` al
+conectar. Es la que 35b pondrá como `STAGING_SSH_HOST_KEY` (tarea 5.6), y su huella la que usa `/lv:staging-check`.
+
 En el servidor:
 
 ```bash
@@ -169,10 +179,6 @@ sudo apt -y install unattended-upgrades && sudo dpkg-reconfigure -plow unattende
 sudo timedatectl set-timezone UTC
 sudo reboot
 ```
-
-**Clave del host (sin fiarte de la red):** en la consola de Oracle, instancia → *More actions → Console history →
-Capture* y copia la línea `ssh-ed25519 …` entre `-----BEGIN SSH HOST KEY KEYS-----` y `-----END SSH HOST KEY KEYS-----`.
-Es la que 35b pondrá como `STAGING_SSH_HOST_KEY` (tarea 5.6). Compárala con la huella que te mostró `ssh` al conectar.
 
 ## 10. Docker y usuario de despliegue
 
@@ -200,15 +206,27 @@ sudo install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
 sudo install -d -o deploy -g deploy /srv/linkvault-staging
 ```
 
-**Sin contraseñas por SSH:** en `/etc/ssh/sshd_config.d/99-linkvault.conf`:
+**Sin contraseñas por SSH y solo dos usuarios:** en `/etc/ssh/sshd_config.d/01-linkvault.conf` (cambia `ubuntu` si tu
+usuario de administración es otro):
 
 ```
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
+AllowUsers ubuntu deploy
 ```
 
-`sudo systemctl restart ssh` y comprueba con `sudo sshd -T | grep -E 'passwordauthentication|permitrootlogin'`.
+El nombre empieza por `01-` a propósito: en `sshd`, **gana el primer valor** que se lee de cada opción, y los ficheros
+de `sshd_config.d/` se leen en orden alfabético. Con `99-` perdería frente a un `50-cloud-init.conf` de la imagen que
+diga `PasswordAuthentication yes`.
+
+```bash
+sudo sshd -t && sudo systemctl restart ssh
+sudo sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin|allowusers)'
+```
+
+Debe mostrar `no`, `no`, `no` y los dos usuarios. Antes de cerrar la sesión, abre **otra** y comprueba que sigues
+entrando con tu clave.
 
 🎬 Videos:
 - [Oracle Cloud VPS: Ubuntu Docker Installation](https://www.youtube.com/watch?v=Kw0RHDkps84)
@@ -218,15 +236,33 @@ PermitRootLogin no
 
 | | Cuenta gratuita | Pago por uso (PAYG) |
 |---|---|---|
-| Coste dentro de Always Free | 0 € | 0 € |
-| Reclamación por inactividad | **Sí:** si en 7 días el percentil 95 de CPU, red y memoria queda bajo el 20 %, Oracle puede reclamar la instancia | No aplica |
-| Capacidad ARM | Baja prioridad | Más fácil conseguir A1; en PAYG Oracle mantiene 4 OCPU / 24 GB gratuitos |
-| Riesgo | Perder staging (es desechable y se reconstruye) | Cobro si creas algo fuera de Always Free |
+| Coste dentro de Always Free | 0 | 0 (práctico, no contractual: lo sostienen las reglas de abajo) |
+| Reclamación por inactividad | **Sí:** si en 7 días el percentil 95 de CPU, red y memoria queda bajo el 20 %, Oracle puede reclamar la instancia | No aplicaría, pero **la documentación oficial no lo dice**: hay que confirmarlo (paso 5 de abajo) |
+| Capacidad ARM | Baja prioridad | Posiblemente más fácil conseguir A1. **Supuesto**, sin fuente oficial citada. La parte gratuita es la misma: **2 OCPU / 12 GB**, como en la cuenta gratuita |
+| Riesgo | Perder staging (es desechable y se reconstruye) | Cobro si creas algo fuera de Always Free (por ejemplo, una instancia de 4 OCPU / 24 GB) |
 
-Si pasas a PAYG: *Billing & Cost Management → Upgrade and Manage Payment → Upgrade to Pay As You Go*, y **en el mismo
-momento** crea un **presupuesto con alerta a 1 €** (*Billing & Cost Management → Budgets → Create Budget*, importe 1,
-alerta al 100 % por correo). 35b lo verifica en la tarea 5.10. La memoria real en régimen se mide tras el primer
-despliegue (tarea 6.4) para decidir con el dato.
+Si pasas a PAYG, en este orden (es la fase 1 de `docs/despliegue/RUNBOOK-DESPLIEGUE.md`, con más detalle):
+
+1. **Estimador, antes de pasar.** En el [estimador de costos de Oracle](https://www.oracle.com/cloud/costestimator.html)
+   carga exactamente lo del plan: A1 con 2 OCPU y 12 GB, un volumen de arranque de 50 a 100 GB, una IP pública
+   reservada y Object Storage Standard por debajo de 10 GB. Anota el total fuera del repositorio. Si no es 0, no pases
+   (regla de corte 3).
+2. **Pasar:** *Billing & Cost Management → Upgrade and Manage Payment → Upgrade to Pay As You Go*.
+3. **En el mismo momento, presupuesto con dos alertas:** *Billing & Cost Management → Budgets → Create Budget*, sobre
+   el tenancy, importe **1 en la moneda de la cuenta**, con una alerta de tipo **real** al 100 % y otra de tipo
+   **pronóstico** al 100 %, las dos por correo. La alerta avisa, no corta: si salta, busca el recurso en *Cost
+   Analysis* y bórralo (regla de corte 4).
+4. **Cuotas de compartimento:** *Governance & Administration → Quota Policies → Create Quota Policy*, en el
+   compartimento raíz: cero en toda familia de cómputo salvo A1, A1 con tope de 2 OCPU y 12 GB, y volúmenes con tope
+   de 200 GB (las sentencias están en la fase 1 del runbook de despliegue). Las cuotas no frenan los GB ni las
+   peticiones de Object Storage: eso lo vigilan el respaldo y la revisión mensual.
+5. **Confirmar la exención de inactividad (Q5 de la decisión de despliegue).** Busca en la documentación de Always Free,
+   o pregunta a soporte, si una cuenta de pago por uso queda exenta de la reclamación de instancias inactivas. Guarda
+   la respuesta fuera del repositorio, sin datos de la cuenta. Si en una semana no hay respuesta, acepta el riesgo por
+   escrito (con el respaldo cuesta horas, no datos) o pasa al plan B. No bloquea el despliegue; bloquea invitar (10.7).
+
+35b verifica el presupuesto en la tarea 5.10. La memoria real en régimen se mide tras el primer despliegue (tarea 6.4)
+para decidir con el dato.
 
 Documentación oficial de la política de reclamación:
 <https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm>
@@ -278,20 +314,24 @@ del paso 12 (región, AD, `nproc`/`free -g`, IP reservada, usuario `deploy`, rut
   pública de despliegue para pegarla en `authorized_keys`. No reutilices tu clave de administración.
 - **Lo que hago yo con tus datos:** `.env.staging` y su copia fuera del host (5.7-5.8), la credencial de lectura del
   registro (5.9) y la lista de los seis secretos del CD que pones **tú** con `gh secret set` (6.1). Después, el primer
-  despliegue relanzando el `preflight` de la corrida del PR-1 (6.3; hay plazo: **30 días** desde esa corrida, que es del
-  2026-10-28).
+  despliegue relanzando el `preflight` de la corrida `42344081533` del PR-1b (6.3), que se puede relanzar **hasta el
+  2026-12-07**. Si para entonces no está el servidor, el primer despliegue usa la alternativa escrita de 6.3 (`cd-staging`
+  a mano sobre `main`): no se pierde nada. Tras desplegar, `/lv:staging-check` corre las comprobaciones de fuera y del
+  host de una vez.
 
 ### 13.2 Pago por uso (tarea 5.10)
 
 La comparación está en el paso 11. Resumen para decidir:
 
-- **No pasar:** sigue costando 0 €, pero Oracle puede **reclamar** la instancia si en 7 días queda por debajo del
-  20 % de uso (CPU, red y memoria). Staging se reconstruye y se restaura desde el último respaldo (ADR-066), así que el riesgo
-  es perder tiempo y, como mucho, las últimas 24 h de cambios: el aviso a las personas invitadas ya dice que el entorno
-  puede perderse y que hay copias de seguridad.
-- **Pasar:** también 0 € mientras no salgas de Always Free, sin reclamación por inactividad y con más facilidad para
-  conseguir capacidad ARM. El riesgo es un cobro si alguien crea algo fuera de lo gratuito; por eso, **en el mismo
-  momento**, el presupuesto con alerta a 1 € del paso 11.
+- **No pasar:** sigue costando 0, pero Oracle puede **reclamar** la instancia si en 7 días queda por debajo del
+  20 % de uso (CPU, red y memoria). Staging se reconstruye y se restaura desde el último respaldo (ADR-066), así que el
+  riesgo es perder tiempo y, como mucho, las últimas 24 h de cambios: el aviso a las personas invitadas ya dice que el
+  entorno puede perderse y que hay copias de seguridad. Anota por escrito que aceptas ese riesgo.
+- **Pasar:** también 0 mientras no salgas de Always Free (2 OCPU / 12 GB, igual que en la cuenta gratuita), sin
+  reclamación por inactividad **si se confirma** (paso 11.5) y quizá con más facilidad para conseguir capacidad ARM
+  (supuesto). El riesgo es un cobro si alguien crea algo fuera de lo gratuito; por eso van, en este orden, el
+  estimador **antes** de pasar y, **en el mismo momento** de pasar, el presupuesto de 1 en la moneda de la cuenta con
+  sus dos alertas (real y pronóstico) y las cuotas de compartimento (pasos 11.1-11.4).
 
 Dime la decisión en el chat. 35b la anota en `infra/README.md` y, si es «no», el aviso a los invitados lleva la
 reclamación a 7 días (9.10). La memoria real en régimen se mide tras el primer despliegue (6.4), por si quieres
@@ -365,10 +405,14 @@ código de unión. Esto último es la interpretación de tu «respetemos 5»: si
 - [ ] 80 y 443 abiertos en la lista de seguridad **y** en iptables (persistente tras reinicio); nada más abierto salvo 22
 - [ ] IP pública reservada asignada
 - [ ] Ubuntu actualizado, `unattended-upgrades` activo, zona horaria UTC
-- [ ] Clave del host copiada desde el historial de consola
-- [ ] Docker y Compose instalados desde el repositorio oficial; `hello-world` funciona
-- [ ] Usuario `deploy` con solo clave y en el grupo `docker`; SSH sin contraseñas ni root
-- [ ] Decisión de pago por uso tomada (y, si es sí, presupuesto con alerta a 1 €)
+- [ ] Clave del host copiada desde el historial de consola, antes del primer reinicio
+- [ ] Docker y Compose instalados desde el repositorio oficial, después de guardar las reglas de iptables; `hello-world` funciona
+- [ ] Usuario `deploy` con solo clave y en el grupo `docker`; SSH sin contraseñas ni root y con `AllowUsers`
+  (`01-linkvault.conf`, comprobado con `sshd -T` y una segunda sesión)
+- [ ] Estimador en 0 antes de pasar a pago por uso (§11.1)
+- [ ] Decisión de pago por uso tomada; si es sí, presupuesto de 1 en la moneda de la cuenta con alertas real y de
+  pronóstico, y cuotas de compartimento (§11.2-11.4); si es no, riesgo de reclamación aceptado por escrito
+- [ ] Exención de inactividad confirmada con Oracle, o riesgo aceptado por escrito (§11.5, Q5)
 - [ ] Datos del paso 12 pasados a 35b (sin secretos)
 - [ ] Brevo: cuenta con verificación en dos pasos, remitente verificado y clave SMTP generada
 - [ ] `.env.staging` con los `MAIL_*` de Brevo y su copia fuera del host actualizada; aviso a 35b de que está hecho
