@@ -163,7 +163,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   fusión hasta 35c (`tf.sh check` citado en el PR, N12). Verificar: un `node -e` encuentra esos encabezados, la frase
   «no leen `~/.oci/**`», «3 días» y «tf.sh check» en la regla de fusión.
   Estado (2026-12-03): hecha. infra/staging/terraform/README.md mínimo; un node -e (chk de encabezados y frases) encuentra «Si algo sale raro», requisitos, clave de API por sesión, tf.sh check|plan|apply, «Sin capacidad», clave del host, --phase host, copia del estado, rotación de la clave de deploy, la regla de fusión con «tf.sh check», «no leen `~/.oci/**`» y «3 días», y no hay OCID ni IP; con el README ausente el chequeo falla. Quedan para 5.1 el anexo y «Reconstruir».
-- [ ] 2.9 [infra] `docs/runbooks/oracle-cloud-a1.md`: apartado nuevo «Crear el servidor con Terraform» (camino
+- [x] 2.9 [infra] `docs/runbooks/oracle-cloud-a1.md`: apartado nuevo «Crear el servidor con Terraform» (camino
   preferido) que remite al README; §2.4 y §4-10 **siguen vigentes** como camino alternativo, con una línea que lo dice,
   y una nota en §4 y §7: si Terraform ya creó la red, el camino manual usa **su** VCN y **su** lista
   `linkvault-staging`, no la por defecto, y un host creado a mano se importa antes del tramo 2 (anexo del README; N10).
@@ -171,6 +171,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   un `node -e` encuentra el apartado nuevo, la línea de «camino alternativo», la nota en §4 y en §7 y `--phase host` en
   el comando, y no
   encuentra «no soportado» en el runbook.
+  Estado (2026-12-03): hecha. Runbook: apartado «Crear el servidor con Terraform (camino preferido)», línea de camino alternativo (§2.4 y §4-10 siguen vigentes), notas en §4 y §7 sobre la VCN y la lista linkvault-staging de Terraform y el import de un host manual; staging-check.md con --phase host, --setup-sha y las reglas de corte. Un node -e los encuentra y no hay «no soportado» (falsado añadiendo la frase: rojo; restaurado).
 
 ## 3. En la nube (owner)
 

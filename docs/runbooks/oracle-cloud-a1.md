@@ -24,6 +24,21 @@ automatiza 35b (despliegue, secretos del CD, TLS) queda fuera y se enlaza al fin
   Authenticator, 1Password…).
 - En tu PC, OpenSSH (viene en Windows 10/11: `ssh -V` en PowerShell).
 
+## Crear el servidor con Terraform (camino preferido)
+
+Desde el change `staging-host-iac` (ADR-073) el servidor se puede **crear con Terraform**: la red (compartimento, VCN, lista de
+seguridad `linkvault-staging`), la instancia A1 de 2 OCPU / 12 GB, la IP reservada y el primer arranque (Docker, `fail2ban`, usuario
+`deploy`, `sshd`, `iptables`, regla de metadatos) salen de un `tf.sh apply` revisado, más `host-key.sh` y
+`/lv:staging-check --phase host`. Vos seguís haciendo la cuenta, el MFA y la región de origen (pasos 1 y 2 de abajo), la clave de
+API de la sesión y la decisión de pago por uso. Todo el procedimiento está en
+[`infra/staging/terraform/README.md`](../../infra/staging/terraform/README.md).
+
+**Camino alternativo:** los pasos 2.4 y 4 a 10 de este runbook **siguen vigentes** como camino alternativo, y son la salida
+si Terraform no da un host (Q6 de `staging-host-iac`: dos sesiones con problemas de código, herramienta o cuenta). «Out of host
+capacity» no cuenta: se sigue el protocolo del paso 6 también con Terraform.
+
+---
+
 ## 1. Crear la cuenta
 
 1. Entra en <https://signup.cloud.oracle.com/> y elige **país**, nombre y correo. Verifica el correo.
@@ -51,7 +66,7 @@ automatiza 35b (despliegue, secretos del CD, TLS) queda fuera y se enlaza al fin
    registra tu app de autenticación. Guarda los códigos de recuperación en tu gestor de contraseñas.
 3. Comprueba en *Governance & Administration → Tenancy details* que la **home region** es la que elegiste.
 4. (Recomendado) Crea un **compartimento** `linkvault-staging`: *Identity & Security → Compartments → Create*. Todo lo
-   de este runbook va dentro de él; así se borra o se audita junto.
+   de este runbook va dentro de él; así se borra o se audita junto. (Con Terraform lo crea `tf.sh apply`; no lo hagas a mano.)
 
 ## 3. Generar tus claves SSH (en tu PC)
 
@@ -72,6 +87,10 @@ ssh-keygen -t ed25519 -C "linkvault-staging-admin" -f $HOME\.ssh\linkvault_oci_a
 2. Nombre `linkvault-vcn`, compartimento `linkvault-staging`, rangos por defecto. El asistente crea la subred pública,
    el Internet Gateway y la lista de seguridad por defecto (con 22 abierto).
 3. No abras 80/443 todavía: se hace en el paso 7, junto con el cortafuegos de Ubuntu.
+
+> **Si Terraform ya creó la red**, el camino manual usa **su** VCN y **su** lista de seguridad `linkvault-staging`, no la VCN del
+> asistente ni la lista por defecto (que Terraform deja sin reglas). No crees una segunda VCN. Y un host creado a mano se **importa**
+> a Terraform antes del tramo 2 (anexo del README de Terraform).
 
 🎬 [Configure the VCN Internet Gateway in Oracle Cloud Infrastructure](https://www.youtube.com/watch?v=JdbDXr9FfD8)
 
@@ -117,6 +136,9 @@ Es lo más frecuente con A1 y **no es un error tuyo**: no quedan máquinas ARM l
 
 Las imágenes de Ubuntu de Oracle traen **iptables propio** que bloquea todo salvo 22, además de la lista de seguridad
 de la VCN. Hay que abrir en las dos o no llega nada.
+
+> **Si Terraform ya creó la red**, la capa 1 ya está hecha: su lista `linkvault-staging` abre 22, 80 y 443 y la lista por defecto
+> queda sin reglas. Editá **esa** lista si hace falta, no la por defecto (un host creado a mano se importa antes del tramo 2).
 
 **Capa 1 — lista de seguridad de la VCN:** *Networking → VCN `linkvault-vcn` → Security Lists → Default Security List
 → Add Ingress Rules*: origen `0.0.0.0/0`, TCP, puertos de destino `80` y `443` (una regla por puerto). **No abras**
