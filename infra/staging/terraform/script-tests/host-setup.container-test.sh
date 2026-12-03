@@ -146,6 +146,85 @@ case_accepts_valid_env_line() {
   [ "$DEPLOY_SSH_PUBLIC_KEY" = "$key" ] && [ "$ADMIN_USER" = ubuntu ]
 }
 
+# --- Casos 2.2 --------------------------------------------------------------------------------------------------
+GOODKEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+stub_steps() { # deja solo main, el trap y la marca; los pasos pesados no hacen nada
+  step_timezone() { :; }; step_update() { :; }; step_firewall() { :; }; step_docker() { :; }
+  step_fail2ban() { :; }; step_unattended() { :; }; step_deploy_user() { :; }; step_sshd() { :; }
+  step_deploy_dir() { :; }; step_metadata_guard() { :; }
+}
+env_main() {
+  env_firewall
+  printf 'DEPLOY_SSH_PUBLIC_KEY=%s\nADMIN_USER=ubuntu\n' "$GOODKEY" >"$W/host-setup.env"
+  export LV_ENV_FILE="$W/host-setup.env" LV_INSTALL_PATH="$W/installed.sh"
+}
+
+case_units_verify() {
+  load || return 1
+  write_guard_units "$W/units"
+  # Unidades de las que dependen, para que verify no falle por ausentes.
+  for u in docker netfilter-persistent; do printf '[Service]\nExecStart=/bin/true\n' >"$W/units/$u.service"; done
+  ( cd "$W/units" && systemd-analyze verify ./linkvault-metadata-guard.service ./linkvault-metadata-guard-recheck.service ./linkvault-metadata-guard.timer ) >"$W/verify.out" 2>&1
+  vrc=$?
+  [ "$vrc" -eq 0 ] || { echo "systemd-analyze verify salió $vrc"; cat "$W/verify.out"; return 1; }
+  node -e '
+    const f=require("fs"),d=process.argv[1];
+    const t=f.readFileSync(d+"/linkvault-metadata-guard.timer","utf8");
+    const g=f.readFileSync(d+"/linkvault-metadata-guard.service","utf8");
+    const r=f.readFileSync(d+"/linkvault-metadata-guard-recheck.service","utf8");
+    const ok = /^Unit=linkvault-metadata-guard-recheck\.service$/m.test(t) && /OnUnitActiveSec=5min/.test(t)
+      && /^RemainAfterExit=yes$/m.test(g) && !/RemainAfterExit/.test(r) && /^Requisite=docker\.service$/m.test(r)
+      && /^After=docker\.service netfilter-persistent\.service$/m.test(g);
+    process.exit(ok?0:1)' "$W/units" || { echo "las unidades no tienen la forma de N5"; return 1; }
+}
+
+case_installs_itself() {
+  env_main
+  mkdir -p "$W/other"; cp "$SCRIPT" "$W/other/hs.sh"
+  ( source "$W/other/hs.sh"; stub_steps; main ) >"$W/main.out" 2>&1 || { cat "$W/main.out"; return 1; }
+  cmp "$W/other/hs.sh" "$W/installed.sh" || { echo "la copia no es idéntica"; return 1; }
+  [ "$(stat -c %a "$W/installed.sh")" = 755 ] || { echo "modo distinto de 0755"; return 1; }
+}
+
+case_writes_ok_marker_last() {
+  env_main
+  ( source "$SCRIPT"; stub_steps; main ) >"$W/main.out" 2>&1 || { cat "$W/main.out"; return 1; }
+  want=$(sha256sum "$SCRIPT" | cut -d" " -f1)
+  [ "$(cat "$LV_CONSOLE")" = "LINKVAULT-HOST-SETUP-OK sha256=$want" ] || { echo "marca distinta:"; cat "$LV_CONSOLE"; return 1; }
+}
+
+case_writes_failed_marker_on_error() { # de verdad: el paso de sshd con un fichero inválido en sshd_config.d
+  env_main
+  mkdir -p /etc/ssh/sshd_config.d
+  echo "ThisOptionDoesNotExist yes" >/etc/ssh/sshd_config.d/10-bad.conf
+  rm -f /etc/ssh/sshd_config.d/01-linkvault.conf
+  ( source "$SCRIPT"
+    step_timezone() { :; }; step_update() { :; }; step_firewall() { :; }; step_docker() { :; }; step_fail2ban() { :; }
+    step_unattended() { :; }; step_deploy_user() { :; }; step_deploy_dir() { :; }; step_metadata_guard() { :; }
+    main ) >"$W/main.out" 2>&1
+  rc=$?
+  rm -f /etc/ssh/sshd_config.d/10-bad.conf /etc/ssh/sshd_config.d/01-linkvault.conf
+  [ "$rc" -ne 0 ] || { echo "no falló"; return 1; }
+  grep -q "sshd -t rechaza" "$W/main.out" || { echo "no falló por sshd -t"; cat "$W/main.out"; return 1; }
+  grep -qx "LINKVAULT-HOST-SETUP-FAILED step=8" "$LV_CONSOLE" || { echo "consola:"; cat "$LV_CONSOLE"; cat "$W/main.out"; return 1; }
+  ! grep -q "LINKVAULT-HOST-SETUP-OK" "$LV_CONSOLE" || { echo "escribió OK"; return 1; }
+}
+
+case_writes_failed_marker_on_set_e_failure() { # un comando que falla sin die: lo recoge el trap ERR heredado
+  env_main
+  ( source "$SCRIPT"; stub_steps; step_update() { false; }; main ) >"$W/main.out" 2>&1
+  rc=$?
+  [ "$rc" -ne 0 ] || { echo "no falló"; return 1; }
+  grep -qx "LINKVAULT-HOST-SETUP-FAILED step=2" "$LV_CONSOLE" && ! grep -q "LINKVAULT-HOST-SETUP-OK" "$LV_CONSOLE"
+}
+
+case_no_reload_restart_of_netfilter_persistent() {
+  node -e '
+    const t=require("fs").readFileSync(process.argv[1],"utf8");
+    const bad=/netfilter-persistent\s+(reload|restart|flush)|systemctl\s+(reload|restart)\s+netfilter-persistent/.test(t);
+    process.exit(bad?1:0)' "$SCRIPT"
+}
+
 # --- Ejecución --------------------------------------------------------------------------------------------------
 run_case bash_n case_bash_n
 run_case firewall_adds_rules_before_reject case_firewall_adds_rules_before_reject
@@ -155,6 +234,12 @@ run_case no_save_with_foreign_chains case_no_save_with_foreign_chains
 run_case fails_without_reject case_fails_without_reject
 run_case rejects_malformed_env_line case_rejects_malformed_env_line
 run_case accepts_valid_env_line case_accepts_valid_env_line
+run_case units_verify case_units_verify
+run_case installs_itself case_installs_itself
+run_case writes_ok_marker_last case_writes_ok_marker_last
+run_case writes_failed_marker_on_error case_writes_failed_marker_on_error
+run_case writes_failed_marker_on_set_e_failure case_writes_failed_marker_on_set_e_failure
+run_case no_reload_restart_of_netfilter_persistent case_no_reload_restart_of_netfilter_persistent
 
 printf 'casos: %s, fallos: %s\n' "$total" "$failed"
 [ "$failed" -eq 0 ]

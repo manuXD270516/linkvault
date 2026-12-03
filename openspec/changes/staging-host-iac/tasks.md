@@ -99,7 +99,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   que registra la llamada); un `host-setup.env` con `DEPLOY_SSH_PUBLIC_KEY=$(touch /tmp/x)` se rechaza sin crear
   `/tmp/x` (`rejects_malformed_env_line`).
   Estado (2026-12-03): hecha. Casos en infra/staging/terraform/script-tests/host-setup.container-test.sh (contenedor ubuntu:24.04 con NET_ADMIN, lanzados por host-setup.test.sh): firewall_adds_rules_before_reject, firewall_is_idempotent, firewall_edits_file_with_foreign_chains, no_save_with_foreign_chains, fails_without_reject, rejects_malformed_env_line y accepts_valid_env_line, y bash -n. Rojo inicial con el script ausente; falsados (regex de cadenas ajenas, comprobación de REJECT, validación del env, idempotencia -C) y restaurados.
-- [ ] 2.2 [infra] `host-setup.sh`, pasos 7-11 de D4 y lo transversal: autoinstalación en
+- [x] 2.2 [infra] `host-setup.sh`, pasos 7-11 de D4 y lo transversal: autoinstalación en
   `/usr/local/sbin/linkvault-host-setup.sh` (N1), `trap … ERR` con `LINKVAULT-HOST-SETUP-FAILED step=<n>` (N7),
   `deploy`, `01-linkvault.conf` con `sshd -t` antes de reiniciar, `/srv/linkvault-staging`, las dos unidades
   (`linkvault-metadata-guard.service` con `RemainAfterExit=yes`; `linkvault-metadata-guard-recheck.service` con
@@ -111,6 +111,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   desechable** con un paso que falla a propósito (por ejemplo, el de `sshd` con un fichero inválido), deja
   `LINKVAULT-HOST-SETUP-FAILED step=<n>` con el número de ese paso y no la `OK` (`writes_failed_marker_on_error`, C4); un `node -e` comprueba que no hay `reload` ni `restart` de
   `netfilter-persistent`.
+  Estado (2026-12-03): hecha. Casos en script-tests/host-setup.container-test.sh: units_verify (systemd-analyze verify de las dos unidades y el temporizador; el temporizador apunta a -recheck), installs_itself, writes_ok_marker_last, writes_failed_marker_on_error (ejecutado de verdad: sshd -t con un fichero inválido da FAILED step=8 y no la OK), writes_failed_marker_on_set_e_failure (trap ERR heredado, step=2) y no_reload_restart_of_netfilter_persistent. Falsados y restaurados: sin trap, sin -E, sin sshd -t, sin autoinstalación, con reload, temporizador a la unidad equivocada.
 - [ ] 2.3 [infra] `tf.sh` (D6): `check`, `plan` (corre `check` antes y se niega si falla; siempre `-out`),
   `plan --refresh-only` y `apply` (solo de un plan que pasó `plan-check.mjs`); `plan`/`apply` se niegan si la ruta
   del estado, normalizada con `cygpath -m`, está dentro de cualquier work tree de git o sin configurar, o si la
