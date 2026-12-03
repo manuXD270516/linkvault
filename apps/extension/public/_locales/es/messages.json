@@ -94,5 +94,41 @@
   "loading": {
     "message": "Un momento…",
     "description": "Estado de carga"
+  },
+  "backgroundUnavailable": {
+    "message": "La extensión no responde. Reintenta en unos segundos; si sigue igual, reinicia el navegador o guarda el enlace desde la web de LinkVault.",
+    "description": "El fondo de la extensión no responde"
+  },
+  "retry": {
+    "message": "Reintentar",
+    "description": "Botón para repetir la carga cuando el fondo no responde"
+  },
+  "logoutError": {
+    "message": "No se pudo cerrar la sesión. Inténtalo de nuevo.",
+    "description": "Error al cerrar sesión sin respuesta del fondo"
+  },
+  "loginFailed": {
+    "message": "No se pudo iniciar sesión desde la extensión. Inténtalo de nuevo o entra desde la web de LinkVault.",
+    "description": "Error de login que no es de credenciales (403, 404, respuesta inesperada)"
+  },
+  "tooManyAttempts": {
+    "message": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
+    "description": "Login con 429: límite de intentos"
+  },
+  "apiUnreachable": {
+    "message": "No se pudo conectar con LinkVault. Revisa tu conexión y vuelve a intentarlo.",
+    "description": "Sin conexión con la API (login o guardado)"
+  },
+  "apiUnavailable": {
+    "message": "LinkVault no responde ahora. Inténtalo de nuevo en unos minutos.",
+    "description": "Login con la API caída o fuera de plazo"
+  },
+  "saveUnconfirmed": {
+    "message": "No sabemos si se guardó. Pulsa Guardar otra vez: si ya estaba, te lo diremos.",
+    "description": "Guardado fuera de plazo o con 5xx: la escritura pudo llegar al servidor"
+  },
+  "saveRateLimited": {
+    "message": "Guardaste muchos links seguidos. Espera unos minutos y vuelve a intentarlo.",
+    "description": "Guardado con 429: demasiados guardados seguidos"
   }
 }
