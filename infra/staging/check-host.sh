@@ -177,58 +177,135 @@ if [ -n "$SSH_DEST" ]; then
   ok=0; [ -n "$methods" ] && ! echo "$methods" | grep -qE 'password|keyboard-interactive' && ok=1
   check H1 "$ok" "SSH solo con clave (35b 5.4)" "${methods:-sin respuesta del servidor}"
 
-  # Script remoto: solo lecturas; imprime líneas CLAVE=valor y nunca contenidos de ficheros con secretos.
-  REMOTE=$(cat <<'EOF'
+  if [ "$PHASE" = host ]; then
+    # Fase host: solo lecturas, sin sudo (staging-host-iac D9). Imprime líneas CLAVE=valor.
+    REMOTE_HOST=$(cat <<'EOF_REMOTE_HOST'
 set -u
 d="$1"
-echo "ENV_MODE=$(stat -c %a "$d/.env.staging" 2>/dev/null || echo missing)"
-echo "COMPOSE_SHA=$(sha256sum "$d/docker-compose.prod.yml" 2>/dev/null | cut -d' ' -f1)"
-echo "INCOMING=$(ls -d "$d"/.incoming-* 2>/dev/null | wc -l)"
-cfg="$HOME/.docker/config.json"
-n=0; [ -f "$cfg" ] && n=$(grep -c 'ghcr.io' "$cfg"); echo "GHCR_CRED=$n"
-ids=$(docker ps -q --filter "label=com.docker.compose.project.working_dir=$d")
-echo "CONTAINERS=$(echo "$ids" | grep -c .)"
-echo "NOT_HEALTHY=$(for i in $ids; do docker inspect -f '{{.Name}}={{if .State.Health}}{{.State.Health.Status}}{{else}}sin-healthcheck{{end}}' "$i"; done | grep -v '=healthy$' | sed 's#^/##' | tr '\n' ' ')"
+echo "ARCH=$(uname -m)"
+echo "NPROC=$(nproc 2>/dev/null)"
+echo "MEMKB=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)"
+j="$(cloud-init status --format json 2>/dev/null | tr -d '\n')"
+echo "CI_STATUS=$(printf '%s' "$j" | grep -o '"status": *"[^"]*"' | head -1 | sed 's/.*: *"\([^"]*\)"/\1/')"
+echo "CI_ERRORS=$(printf '%s' "$j" | grep -o '"errors": *\[[^]]*\]' | head -1 | sed 's/.*\[\(.*\)\]/\1/' | tr -d ' ')"
+echo "DOCKER=$(docker version --format '{{.Server.Version}}' 2>/dev/null)"
+echo "COMPOSE=$(docker compose version --short 2>/dev/null)"
+echo "BUILDX=$(docker buildx version 2>/dev/null | awk '{print $2}')"
+echo "DEPLOY_GROUPS=$(id -nG deploy 2>/dev/null)"
+echo "DEPLOY_SHELL=$(getent passwd deploy | cut -d: -f7)"
+dropin=/etc/ssh/sshd_config.d
+echo "SSHD_FIRST=$(ls "$dropin"/*.conf 2>/dev/null | sort | head -1 | xargs -r basename)"
+n=0
+for want in 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin no'; do
+  grep -qx "$want" "$dropin/01-linkvault.conf" 2>/dev/null && n=$((n + 1))
+done
+grep -Eq '^AllowUsers [a-z_][a-z0-9_-]* deploy$' "$dropin/01-linkvault.conf" 2>/dev/null && n=$((n + 1))
+echo "SSHD_LINES=$n"
+for u in fail2ban unattended-upgrades linkvault-metadata-guard.service linkvault-metadata-guard.timer; do
+  k="$(echo "$u" | tr -c 'A-Za-z0-9\n' '_')"
+  echo "ACTIVE_$k=$(systemctl is-active "$u" 2>/dev/null)"
+  echo "ENABLED_$k=$(systemctl is-enabled "$u" 2>/dev/null)"
+done
+echo "RECHECK_FAILED=$(systemctl is-failed linkvault-metadata-guard-recheck.service 2>/dev/null)"
+echo "TZ=$(timedatectl show -p Timezone --value 2>/dev/null)"
+echo "DIR_OWNER=$(stat -c %U "$d" 2>/dev/null || echo missing)"
+echo "SETUP_SHA=$(sha256sum /usr/local/sbin/linkvault-host-setup.sh 2>/dev/null | cut -d' ' -f1)"
 if command -v ss >/dev/null 2>&1; then
   echo "LISTEN=$(ss -Htln | awk '{print $4}' | grep -vE '^(127\.|\[::1\]|::1)' | sed 's/.*://' | sort -un | tr '\n' ' ')"
 else echo "LISTEN=sin-ss"; fi
-echo "MEM=$(free -m | awk '/^Mem:/{printf "%d/%d", $3, $2}')"
 echo "META_HOST=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H 'Authorization: Bearer Oracle' http://169.254.169.254/opc/v2/instance/ 2>/dev/null)"
-for svc in api worker; do
-  c=$(docker ps -q --filter "label=com.docker.compose.project.working_dir=$d" --filter "label=com.docker.compose.service=$svc" | head -1)
-  if [ -z "$c" ]; then echo "META_$svc=sin-contenedor"; continue; fi
-  r=$(docker exec "$c" node -e "fetch('http://169.254.169.254/opc/v2/instance/',{signal:AbortSignal.timeout(3000)}).then(x=>console.log('http-'+x.status),e=>console.log('error'))" 2>/dev/null)
-  echo "META_$svc=${r:-error}"
-done
-EOF
+EOF_REMOTE_HOST
 )
-  if ssh "${SSH_OPTS[@]}" -- "$SSH_DEST" bash -s -- "$DIR" <<<"$REMOTE" > "$TMP/r" 2>"$TMP/e"; then
-    get() { grep "^$1=" "$TMP/r" | head -1 | cut -d= -f2-; }
-    v=$(get ENV_MODE); ok=0; [ "$v" = 600 ] && ok=1
-    check H2 "$ok" "\`.env.staging\` con permisos 600 (35b 5.7)" "$v"
-    n=$(get CONTAINERS); bad=$(get NOT_HEALTHY); ok=0; [ "${n:-0}" -gt 0 ] && [ -z "${bad// /}" ] && ok=1
-    check H3 "$ok" "servicios de la pila \`healthy\` (35b 6.4)" "$n contenedores${bad:+; no healthy: $bad}"
-    v=$(get LISTEN); ok=1; for p in $v; do case "$p" in 22|80|443) ;; *) ok=0 ;; esac; done
-    check H4 "$ok" "fuera de loopback solo escuchan 22, 80 y 443" "${v:-nada}"
-    v=$(get GHCR_CRED); ok=0; [ "$v" = 0 ] && ok=1
-    check H5 "$ok" "sin credencial de ghcr.io guardada en el host (35b 6.4)" "apariciones: $v"
-    v=$(get INCOMING); row H6 INFO "versiones de configuración en el host (\`.incoming-*\`)" "$v"
-    v=$(get META_HOST); ok=0; [ -n "$v" ] && [ "$v" != 000 ] && ok=1
-    check H7 "$ok" "el host llega a la dirección de metadatos (control positivo, 35b 12.7)" "HTTP $v"
-    for svc in api worker; do
-      v=$(get "META_$svc"); ok=0; [ "$v" = error ] && ok=1
-      check H8 "$ok" "\`$svc\` no llega a la dirección de metadatos (35b 12.7)" "$v"
-    done
-    v=$(get MEM); used=${v%/*}; total=${v#*/}; ok=0
-    [ -n "$total" ] && [ "$total" -gt 0 ] && [ $((used * 100 / total)) -lt 75 ] && ok=1
-    check H9 "$ok" "memoria usada < 75 % (fase 4; medir en régimen)" "${used:-?} de ${total:-?} MiB"
-    if [ -n "$COMMIT" ]; then
-      want=$(git show "$COMMIT:docker-compose.prod.yml" 2>/dev/null | sha256sum | cut -d' ' -f1)
-      v=$(get COMPOSE_SHA); ok=0; [ -n "$v" ] && [ "$v" = "$want" ] && ok=1
-      check H10 "$ok" "\`docker-compose.prod.yml\` del host = el de \`$COMMIT\` (35b 6.4)" "$( [ "$ok" = 1 ] && echo coincide || echo "host ${v:0:12}…, commit ${want:0:12}…")"
+    if ssh "${SSH_OPTS[@]}" -- "$SSH_DEST" bash -s -- "$DIR" <<<"$REMOTE_HOST" > "$TMP/r" 2>"$TMP/e"; then
+      get() { grep "^$1=" "$TMP/r" | head -1 | cut -d= -f2-; }
+      CUT=' [regla de corte]'
+      arch=$(get ARCH); cpus=$(get NPROC); kb=$(get MEMKB); ok=0
+      [ "$arch" = aarch64 ] && [ "${cpus:-0}" = 2 ] && [ "${kb:-0}" -ge 11534336 ] && [ "${kb:-0}" -le 12582912 ] && ok=1
+      check P2 "$ok" "aarch64, 2 CPU y MemTotal entre 11 y 12 GiB (35b 5.2)" "$arch, ${cpus:-?} CPU, ${kb:-?} kB"
+      st=$(get CI_STATUS); er=$(get CI_ERRORS); ok=0; [ "$st" = done ] && [ -z "$er" ] && ok=1
+      check P3 "$ok" "cloud-init terminó sin errores (status=done, errors vacío)$CUT" "status=${st:-?}${er:+, errors=$er}"
+      v=$(get DOCKER); c=$(get COMPOSE); b=$(get BUILDX); ok=0; [ -n "$v" ] && [ -n "$c" ] && [ -n "$b" ] && ok=1
+      check P4 "$ok" "docker, compose y buildx del repositorio oficial (35b 5.3)" "docker ${v:-?}, compose ${c:-?}, buildx ${b:-?}"
+      g=$(get DEPLOY_GROUPS); sh=$(get DEPLOY_SHELL); ok=0; [[ " $g " == *" docker "* ]] && [ "$sh" = /bin/bash ] && ok=1
+      check P5 "$ok" "\`deploy\` en el grupo docker y con /bin/bash (35b 5.4)" "grupos: ${g:-?}; shell: ${sh:-?}"
+      f=$(get SSHD_FIRST); n=$(get SSHD_LINES); ok=0; [ "$f" = 01-linkvault.conf ] && [ "$n" = 4 ] && ok=1
+      check P6 "$ok" "01-linkvault.conf es el primero de sshd_config.d y tiene las cuatro líneas (textual; el valor efectivo es \`sudo sshd -T\`, 3.5)$CUT" "primero: ${f:-?}; líneas: ${n:-?}/4"
+      ok=1; why=''
+      for u in fail2ban unattended_upgrades linkvault_metadata_guard_service linkvault_metadata_guard_timer; do
+        a=$(get "ACTIVE_$u"); e=$(get "ENABLED_$u")
+        if [ "$a" != active ] || [ "$e" != enabled ]; then ok=0; why="$why $u(${a:-?}/${e:-?})"; fi
+      done
+      [ "$(get RECHECK_FAILED)" = failed ] && { ok=0; why="$why recheck-failed"; }
+      check P7 "$ok" "fail2ban, unattended-upgrades, linkvault-metadata-guard (.service y .timer) activos y habilitados, el recheck no \`failed\`$CUT" "${why:-todo activo y habilitado}"
+      v=$(get TZ); ok=0; [ "$v" = UTC ] && ok=1
+      check P8 "$ok" "zona horaria UTC (35b 5.3)" "${v:-?}"
+      v=$(get DIR_OWNER); ok=0; [ "$v" = deploy ] && ok=1
+      check P9 "$ok" "$DIR es de \`deploy\` (35b 5.7)" "${v:-?}"
+      want="$SETUP_SHA"
+      if [ -z "$want" ]; then want=$(sha256sum "${BASH_SOURCE[0]%/*}/terraform/host-setup.sh" 2>/dev/null | cut -d' ' -f1); fi
+      v=$(get SETUP_SHA); ok=0; [ -n "$v" ] && [ "$v" = "$want" ] && ok=1
+      check P10 "$ok" "el host-setup.sh instalado es el esperado (--setup-sha o el del árbol de trabajo)" "$( [ "$ok" = 1 ] && echo coincide || echo "host ${v:0:12}…, esperado ${want:0:12}…")"
+      v=$(get LISTEN); ok=1; for p in $v; do case "$p" in 22|80|443) ;; *) ok=0 ;; esac; done
+      check H4 "$ok" "fuera de loopback solo escuchan 22, 80 y 443" "${v:-nada}"
+      v=$(get META_HOST); ok=0; [ -n "$v" ] && [ "$v" != 000 ] && ok=1
+      check H7 "$ok" "el host llega a la dirección de metadatos (control positivo, 35b 12.7)" "HTTP $v"
+    else
+      row H2 FALLO "conexión SSH al host" "$(tr -d '\r' < "$TMP/e" | grep -v '^$' | tail -1)"
     fi
   else
-    row H2 FALLO "conexión SSH al host" "$(tr -d '\r' < "$TMP/e" | grep -v '^$' | tail -1)"
+    # Script remoto: solo lecturas; imprime líneas CLAVE=valor y nunca contenidos de ficheros con secretos.
+    REMOTE=$(cat <<'EOF'
+  set -u
+  d="$1"
+  echo "ENV_MODE=$(stat -c %a "$d/.env.staging" 2>/dev/null || echo missing)"
+  echo "COMPOSE_SHA=$(sha256sum "$d/docker-compose.prod.yml" 2>/dev/null | cut -d' ' -f1)"
+  echo "INCOMING=$(ls -d "$d"/.incoming-* 2>/dev/null | wc -l)"
+  cfg="$HOME/.docker/config.json"
+  n=0; [ -f "$cfg" ] && n=$(grep -c 'ghcr.io' "$cfg"); echo "GHCR_CRED=$n"
+  ids=$(docker ps -q --filter "label=com.docker.compose.project.working_dir=$d")
+  echo "CONTAINERS=$(echo "$ids" | grep -c .)"
+  echo "NOT_HEALTHY=$(for i in $ids; do docker inspect -f '{{.Name}}={{if .State.Health}}{{.State.Health.Status}}{{else}}sin-healthcheck{{end}}' "$i"; done | grep -v '=healthy$' | sed 's#^/##' | tr '\n' ' ')"
+  if command -v ss >/dev/null 2>&1; then
+    echo "LISTEN=$(ss -Htln | awk '{print $4}' | grep -vE '^(127\.|\[::1\]|::1)' | sed 's/.*://' | sort -un | tr '\n' ' ')"
+  else echo "LISTEN=sin-ss"; fi
+  echo "MEM=$(free -m | awk '/^Mem:/{printf "%d/%d", $3, $2}')"
+  echo "META_HOST=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H 'Authorization: Bearer Oracle' http://169.254.169.254/opc/v2/instance/ 2>/dev/null)"
+  for svc in api worker; do
+    c=$(docker ps -q --filter "label=com.docker.compose.project.working_dir=$d" --filter "label=com.docker.compose.service=$svc" | head -1)
+    if [ -z "$c" ]; then echo "META_$svc=sin-contenedor"; continue; fi
+    r=$(docker exec "$c" node -e "fetch('http://169.254.169.254/opc/v2/instance/',{signal:AbortSignal.timeout(3000)}).then(x=>console.log('http-'+x.status),e=>console.log('error'))" 2>/dev/null)
+    echo "META_$svc=${r:-error}"
+  done
+EOF
+  )
+    if ssh "${SSH_OPTS[@]}" -- "$SSH_DEST" bash -s -- "$DIR" <<<"$REMOTE" > "$TMP/r" 2>"$TMP/e"; then
+      get() { grep "^$1=" "$TMP/r" | head -1 | cut -d= -f2-; }
+      v=$(get ENV_MODE); ok=0; [ "$v" = 600 ] && ok=1
+      check H2 "$ok" "\`.env.staging\` con permisos 600 (35b 5.7)" "$v"
+      n=$(get CONTAINERS); bad=$(get NOT_HEALTHY); ok=0; [ "${n:-0}" -gt 0 ] && [ -z "${bad// /}" ] && ok=1
+      check H3 "$ok" "servicios de la pila \`healthy\` (35b 6.4)" "$n contenedores${bad:+; no healthy: $bad}"
+      v=$(get LISTEN); ok=1; for p in $v; do case "$p" in 22|80|443) ;; *) ok=0 ;; esac; done
+      check H4 "$ok" "fuera de loopback solo escuchan 22, 80 y 443" "${v:-nada}"
+      v=$(get GHCR_CRED); ok=0; [ "$v" = 0 ] && ok=1
+      check H5 "$ok" "sin credencial de ghcr.io guardada en el host (35b 6.4)" "apariciones: $v"
+      v=$(get INCOMING); row H6 INFO "versiones de configuración en el host (\`.incoming-*\`)" "$v"
+      v=$(get META_HOST); ok=0; [ -n "$v" ] && [ "$v" != 000 ] && ok=1
+      check H7 "$ok" "el host llega a la dirección de metadatos (control positivo, 35b 12.7)" "HTTP $v"
+      for svc in api worker; do
+        v=$(get "META_$svc"); ok=0; [ "$v" = error ] && ok=1
+        check H8 "$ok" "\`$svc\` no llega a la dirección de metadatos (35b 12.7)" "$v"
+      done
+      v=$(get MEM); used=${v%/*}; total=${v#*/}; ok=0
+      [ -n "$total" ] && [ "$total" -gt 0 ] && [ $((used * 100 / total)) -lt 75 ] && ok=1
+      check H9 "$ok" "memoria usada < 75 % (fase 4; medir en régimen)" "${used:-?} de ${total:-?} MiB"
+      if [ -n "$COMMIT" ]; then
+        want=$(git show "$COMMIT:docker-compose.prod.yml" 2>/dev/null | sha256sum | cut -d' ' -f1)
+        v=$(get COMPOSE_SHA); ok=0; [ -n "$v" ] && [ "$v" = "$want" ] && ok=1
+        check H10 "$ok" "\`docker-compose.prod.yml\` del host = el de \`$COMMIT\` (35b 6.4)" "$( [ "$ok" = 1 ] && echo coincide || echo "host ${v:0:12}…, commit ${want:0:12}…")"
+      fi
+    else
+      row H2 FALLO "conexión SSH al host" "$(tr -d '\r' < "$TMP/e" | grep -v '^$' | tail -1)"
+    fi
   fi
 fi
 
