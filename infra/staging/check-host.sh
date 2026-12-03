@@ -4,7 +4,8 @@
 #
 # Uso:
 #   bash infra/staging/check-host.sh --ip <a.b.c.d> [--ssh <usuario>@<ip>] [--known-hosts <archivo>]
-#        [--dir /srv/linkvault-staging] [--commit <sha>] [--base <url>] [--skip-ports]
+#        [--dir /srv/linkvault-staging] [--commit <sha>] [--base <url>] [--skip-ports] [--phase host|stack]
+#        [--setup-sha <sha256>]
 #
 #   --ip           IP pública reservada. El nombre es <ip-con-guiones>.sslip.io salvo que se pase --base.
 #   --ssh          Destino SSH (el usuario de despliegue). Sin él, solo se hacen las comprobaciones de fuera.
@@ -13,6 +14,11 @@
 #   --commit       Commit desplegado: compara la suma de docker-compose.prod.yml del host con la de ese commit.
 #   --base         URL base alternativa (para probar el script contra un servidor local).
 #   --skip-ports   No prueba los puertos de datos (útil contra un servidor local que los tenga abiertos).
+#   --phase        `stack` (por defecto): la comprobación completa de 35b, con la pila desplegada.
+#                  `host`: solo lo que debe cumplir un host recién creado, sin la pila (staging-host-iac, D9):
+#                  E9 y P1 desde fuera y, con --ssh, H1, P2-P10, H4 y H7. E9, P1, P3, P6 y P7 son regla de corte.
+#   --setup-sha    (fase host, con --ssh) sha256 esperado de /usr/local/sbin/linkvault-host-setup.sh en P10; sin él, el
+#                  de infra/staging/terraform/host-setup.sh del árbol de trabajo.
 #
 # Garantías: no escribe nada en el host ni en el repositorio, no lee ni imprime secretos (de .env.staging solo
 # mira los permisos; de ~/.docker/config.json solo cuenta si aparece ghcr.io) y no reintenta nada.
@@ -20,8 +26,8 @@
 # `STAGING-CHECK: OK (n)` o `STAGING-CHECK: FALLO (ids)`. Sale 0 solo si no hubo ningún FALLO.
 set -u
 
-IP='' SSH_DEST='' KNOWN_HOSTS='' DIR='/srv/linkvault-staging' COMMIT='' BASE='' SKIP_PORTS=0
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+IP='' SSH_DEST='' KNOWN_HOSTS='' DIR='/srv/linkvault-staging' COMMIT='' BASE='' SKIP_PORTS=0 PHASE=stack SETUP_SHA=''
+usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --ip) IP="${2:-}"; shift 2 ;;
@@ -31,6 +37,8 @@ while [ $# -gt 0 ]; do
     --commit) COMMIT="${2:-}"; shift 2 ;;
     --base) BASE="${2:-}"; shift 2 ;;
     --skip-ports) SKIP_PORTS=1; shift ;;
+    --phase) PHASE="${2:-}"; shift 2 ;;
+    --setup-sha) SETUP_SHA="${2:-}"; shift 2 ;;
     -h|--help) usage ;;
     *) echo "argumento desconocido: $1" >&2; exit 2 ;;
   esac
@@ -39,6 +47,8 @@ done
 case "$SSH_DEST" in -*) echo "--ssh no puede empezar por '-'" >&2; exit 2 ;; esac
 case "$DIR" in /*) ;; *) echo "--dir tiene que ser una ruta absoluta" >&2; exit 2 ;; esac
 [[ "$DIR" =~ ^[A-Za-z0-9/_.-]+$ ]] || { echo "--dir solo admite letras, números y / _ . -" >&2; exit 2; }
+case "$PHASE" in host|stack) ;; *) echo "--phase admite host o stack" >&2; exit 2 ;; esac
+[ -z "$SETUP_SHA" ] || [[ "$SETUP_SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "--setup-sha espera un sha256 en hexadecimal (64 caracteres)" >&2; exit 2; }
 [ -z "$KNOWN_HOSTS" ] || [ -f "$KNOWN_HOSTS" ] || { echo "no existe --known-hosts $KNOWN_HOSTS" >&2; exit 2; }
 
 NAME="${IP//./-}.sslip.io"
@@ -64,57 +74,95 @@ echo '| id   | estado | comprobación | detalle |'
 echo '|------|-------|--------------|---------|'
 
 # --- Desde fuera -------------------------------------------------------------------------------------------
-read -r code rip <<<"$(fetch /)"
-ok=0; [ "$code" = 200 ] && grep -q '<lv-root' "$TMP/b" && ok=1
-check E1 "$ok" "\`/\` sirve el SPA" "HTTP $code$( [ "$ok" = 1 ] || echo ', sin <lv-root')"
-if [[ "$BASE" == https://*.sslip.io ]]; then
-  ok=0; [ "$rip" = "$IP" ] && ok=1
-  check E2 "$ok" "el nombre resuelve a la IP reservada" "remote_ip=$rip"
+if [ "$PHASE" = stack ]; then
+  read -r code rip <<<"$(fetch /)"
+  ok=0; [ "$code" = 200 ] && grep -q '<lv-root' "$TMP/b" && ok=1
+  check E1 "$ok" "\`/\` sirve el SPA" "HTTP $code$( [ "$ok" = 1 ] || echo ', sin <lv-root')"
+  if [[ "$BASE" == https://*.sslip.io ]]; then
+    ok=0; [ "$rip" = "$IP" ] && ok=1
+    check E2 "$ok" "el nombre resuelve a la IP reservada" "remote_ip=$rip"
+  fi
+
+  read -r code _ <<<"$(fetch /login)"
+  ok=0; [ "$code" = 200 ] && grep -q '<lv-root' "$TMP/b" && ok=1
+  check E3 "$ok" "\`/login\` es el documento del SPA (35b 6.10)" "HTTP $code"
+
+  read -r code _ <<<"$(fetch /api/users/me)"
+  ct="$(header content-type)"
+  ok=0; [ "$code" = 401 ] && [[ "$ct" == application/json* ]] && ok=1
+  check E4 "$ok" "ruta protegida sin sesión da 401 JSON de \`api\`" "HTTP $code, ${ct:-sin content-type}"
+
+  read -r code _ <<<"$(fetch /p/staging-check-no-existe)"
+  ct="$(header content-type)"
+  ok=0; [[ "$ct" == application/json* ]] && ok=1
+  check E5 "$ok" "\`/p/…\` lo atiende \`api\` (JSON, no HTML; 35b 6.10)" "HTTP $code, ${ct:-sin content-type}"
+
+  for p in /metrics /health /health/live; do
+    read -r code _ <<<"$(fetch "$p")"
+    ok=1; grep -qE '"status"|^# (HELP|TYPE) ' "$TMP/b" && ok=0
+    check "E6${p//[^a-z]/}" "$ok" "\`$p\` no es público (35b 9.5)" "HTTP $code$( [ "$ok" = 1 ] || echo ', devuelve el cuerpo de api')"
+  done
+
+  fetch /unirse >/dev/null
+  rp="$(header referrer-policy)"
+  ok=0; [ "$rp" = no-referrer ] && ok=1
+  check E7 "$ok" "\`Referrer-Policy: no-referrer\` en el SPA (35b 6.11)" "${rp:-ausente}"
+  for h in strict-transport-security content-security-policy x-frame-options x-content-type-options permissions-policy cross-origin-opener-policy; do
+    v="$(header "$h")"
+    row E7h INFO "cabecera \`$h\` (edge-security-headers, fase 9)" "${v:-ausente}"
+  done
+
+  if [[ "$BASE" == https://* ]]; then
+    issuer="$(openssl s_client -connect "$HOSTPORT" -servername "${HOSTPORT%%:*}" </dev/null 2>/dev/null \
+      | openssl x509 -noout -issuer 2>/dev/null | sed 's/^issuer=//')"
+    if [ -z "$issuer" ]; then row E8 FALLO "certificado TLS (35b 6.8-6.9)" "sin certificado"
+    elif echo "$issuer" | grep -qiE 'staging|fake'; then row E8 INFO "certificado TLS (35b 6.8-6.9)" "ACME staging: $issuer"
+    elif echo "$issuer" | grep -q "Let's Encrypt"; then row E8 OK "certificado TLS (35b 6.8-6.9)" "$issuer"
+    else row E8 FALLO "certificado TLS (35b 6.8-6.9)" "$issuer"; fi
+  fi
 fi
 
-read -r code _ <<<"$(fetch /login)"
-ok=0; [ "$code" = 200 ] && grep -q '<lv-root' "$TMP/b" && ok=1
-check E3 "$ok" "\`/login\` es el documento del SPA (35b 6.10)" "HTTP $code"
-
-read -r code _ <<<"$(fetch /api/users/me)"
-ct="$(header content-type)"
-ok=0; [ "$code" = 401 ] && [[ "$ct" == application/json* ]] && ok=1
-check E4 "$ok" "ruta protegida sin sesión da 401 JSON de \`api\`" "HTTP $code, ${ct:-sin content-type}"
-
-read -r code _ <<<"$(fetch /p/staging-check-no-existe)"
-ct="$(header content-type)"
-ok=0; [[ "$ct" == application/json* ]] && ok=1
-check E5 "$ok" "\`/p/…\` lo atiende \`api\` (JSON, no HTML; 35b 6.10)" "HTTP $code, ${ct:-sin content-type}"
-
-for p in /metrics /health /health/live; do
-  read -r code _ <<<"$(fetch "$p")"
-  ok=1; grep -qE '"status"|^# (HELP|TYPE) ' "$TMP/b" && ok=0
-  check "E6${p//[^a-z]/}" "$ok" "\`$p\` no es público (35b 9.5)" "HTTP $code$( [ "$ok" = 1 ] || echo ', devuelve el cuerpo de api')"
-done
-
-fetch /unirse >/dev/null
-rp="$(header referrer-policy)"
-ok=0; [ "$rp" = no-referrer ] && ok=1
-check E7 "$ok" "\`Referrer-Policy: no-referrer\` en el SPA (35b 6.11)" "${rp:-ausente}"
-for h in strict-transport-security content-security-policy x-frame-options x-content-type-options permissions-policy cross-origin-opener-policy; do
-  v="$(header "$h")"
-  row E7h INFO "cabecera \`$h\` (edge-security-headers, fase 9)" "${v:-ausente}"
-done
-
-if [[ "$BASE" == https://* ]]; then
-  issuer="$(openssl s_client -connect "$HOSTPORT" -servername "${HOSTPORT%%:*}" </dev/null 2>/dev/null \
-    | openssl x509 -noout -issuer 2>/dev/null | sed 's/^issuer=//')"
-  if [ -z "$issuer" ]; then row E8 FALLO "certificado TLS (35b 6.8-6.9)" "sin certificado"
-  elif echo "$issuer" | grep -qiE 'staging|fake'; then row E8 INFO "certificado TLS (35b 6.8-6.9)" "ACME staging: $issuer"
-  elif echo "$issuer" | grep -q "Let's Encrypt"; then row E8 OK "certificado TLS (35b 6.8-6.9)" "$issuer"
-  else row E8 FALLO "certificado TLS (35b 6.8-6.9)" "$issuer"; fi
-fi
+# Clasifica una conexión TCP por el error del sistema (debate C3, N4): refused | open | filtered | other.
+# «Connection refused» es lo que hace un host sin nada escuchando; el REJECT de la imagen de Oracle responde con ICMP
+# host-prohibited, que el sistema informa como «No route to host», y un cortafuegos que descarta, con plazo agotado.
+tcp_class() { # ip puerto
+  local out rc
+  if command -v timeout >/dev/null 2>&1; then
+    out="$(timeout 6 bash -c "exec 3<>/dev/tcp/$1/$2" 2>&1)"; rc=$?
+    TCP_VIA='/dev/tcp'
+  elif command -v nc >/dev/null 2>&1; then
+    out="$(nc -vz -w5 "$1" "$2" 2>&1)"; rc=$?
+    TCP_VIA='nc'
+  else
+    out="$(curl -sS --connect-timeout 6 -o /dev/null "http://$1:$2/" 2>&1)"; rc=$?
+    TCP_VIA='curl, que no distingue el rechazo del ICMP'
+    if [ "$rc" = 7 ]; then TCP_CLASS=other; return; fi
+  fi
+  if [ "$rc" = 0 ]; then TCP_CLASS=open
+  elif [ "$rc" = 124 ] || grep -qiE 'timed out|timeout|plazo' <<<"$out"; then TCP_CLASS=filtered
+  elif grep -qiE 'refused|rechazad' <<<"$out"; then TCP_CLASS=refused
+  elif grep -qiE 'no route to host|unreachable|prohibited' <<<"$out"; then TCP_CLASS=filtered
+  else TCP_CLASS=other; fi
+}
 
 if [ "$SKIP_PORTS" = 0 ]; then
+  CUT=''; [ "$PHASE" = host ] && CUT=' [regla de corte]'
   for port in 27017 6379 8080; do
     # Solo la conexión TCP: con `curl telnet://`, un puerto abierto que no habla también acaba en tiempo agotado.
     ok=1; timeout 4 bash -c "exec 3<>/dev/tcp/$IP/$port" 2>/dev/null && ok=0
-    check "E9" "$ok" "puerto $port cerrado desde fuera (35b 5.5)" "$( [ "$ok" = 1 ] && echo 'sin conexión' || echo 'ACEPTA conexiones')"
+    check "E9" "$ok" "puerto $port cerrado desde fuera (35b 5.5)$CUT" "$( [ "$ok" = 1 ] && echo 'sin conexión' || echo 'ACEPTA conexiones')"
+  done
+fi
+
+if [ "$PHASE" = host ]; then
+  for port in 80 443; do
+    tcp_class "$IP" "$port"
+    case "$TCP_CLASS" in
+      refused) row P1 OK "puerto $port no filtrado: responde con conexión rechazada (35b 5.5) [regla de corte]" "Connection refused (vía $TCP_VIA)" ;;
+      open) row P1 OK "puerto $port no filtrado: hay un servicio escuchando (35b 5.5) [regla de corte]" "conexión aceptada (vía $TCP_VIA)" ;;
+      filtered) row P1 FALLO "puerto $port filtrado: sin respuesta o con ICMP prohibido (35b 5.5) [regla de corte]" "falta la regla de iptables o de la lista de seguridad (vía $TCP_VIA)" ;;
+      *) row P1 FALLO "puerto $port: no se pudo clasificar la conexión (35b 5.5) [regla de corte]" "error distinto de rechazo y de plazo (vía $TCP_VIA)" ;;
+    esac
   done
 fi
 
