@@ -41,13 +41,13 @@ scratchpad y se leen con `node`.
 Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defecto para cada fuente de datos
 (dominios, región de origen, imágenes, VNIC, IP privada), de modo que `terraform test` no dependa de la cuenta.
 
-- [ ] 1.1 [infra] `versions.tf` (`required_version` exacto, `oracle/oci` exacto `9.15.0`, `backend "local" {}` sin
+- [x] 1.1 [infra] `versions.tf` (`required_version` exacto, `oracle/oci` exacto `9.15.0`, `backend "local" {}` sin
   `path`), `providers.tf` (un solo bloque, sin `alias`, `config_file_profile` y `region` por variable,
   `disable_auto_retries = true`), `.terraform-version` y `.terraform.lock.hcl` con
   `terraform providers lock -platform=windows_amd64 -platform=linux_amd64 -platform=linux_arm64`. Verificar:
   `terraform init -backend=false` y `validate` salen 0; un `node -e` sobre el lock encuentra `version = "9.15.0"` y al
   menos tres líneas `h1:`.
-  Estado (2026-12-03): código listo; falta verificar con Terraform (no instalado). Escritos versions.tf (required_version = 1.17.3, la última 1.x estable según checkpoint.hashicorp.com el 2026-12-03; oracle/oci 9.15.0 exacto; backend local sin path), providers.tf (un bloque, sin alias, disable_auto_retries = true, sin retries_config_file por S1; suma la variable oci_auth para la opción SecurityToken de D2/S7) y .terraform-version. Pendiente con Terraform: .terraform.lock.hcl con terraform providers lock para windows_amd64, linux_amd64 y linux_arm64, init -backend=false y validate.
+  Estado (2026-12-03): hecha, con Terraform 1.17.2 (el que instaló el owner con winget; la 1.17.3 que vi en checkpoint el mismo día no estaba instalada, así que .terraform-version y required_version quedaron en 1.17.2: si el owner actualiza, se cambian los dos). versions.tf, providers.tf (un bloque, sin alias, disable_auto_retries = true, sin retries_config_file por S1; suma la variable oci_auth para la opción SecurityToken de D2/S7) y .terraform-version. terraform init -backend=false y validate salen 0; terraform providers lock con windows_amd64, linux_amd64 y linux_arm64 dio un .terraform.lock.hcl con version = "9.15.0" y 3 hashes h1:.
 - [ ] 1.2 [infra] `variables.tf` y `terraform.tfvars.example` (`tenancy_ocid`, `region`, `config_file_profile`,
   `availability_domain_number` 1-3, `fault_domain` opcional, `image_ocid`, `boot_volume_size_in_gbs` 50-100,
   `admin_ssh_public_key` y `deploy_ssh_public_key` con prefijo `ssh-ed25519 ` y sin `PRIVATE KEY`,
