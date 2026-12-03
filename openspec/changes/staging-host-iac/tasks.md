@@ -154,7 +154,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   P7. Verificar: `bash -n` sale 0; el script remoto ejecutado con `bash -s` en un contenedor `ubuntu:24.04`
   desechable imprime todas sus claves `CLAVE=valor` sin errores de sintaxis.
   Estado (2026-12-03): hecha. check-host.sh --phase host por SSH (H1, P2-P10, H4, H7; sin sudo ni escrituras; regla de corte marcada en E9, P1, P3, P6 y P7) y --setup-sha. script-tests/check-host-remote.test.sh (contenedor ubuntu:24.04): el script remoto con bash -s imprime las 27 claves sin errores de sintaxis, no usa sudo, y con un ssh falso se ven las filas y las marcas; P10 falla con otro sha y da OK con el instalado o, sin --setup-sha, con el host-setup.sh del árbol. Falsados y restaurados: clave renombrada, sin marca de corte en P3, un sudo. Limitación: en el contenedor no hay systemd ni cloud-init, así que la verificación es de forma, no de valores (los valores se ven en 3.5).
-- [ ] 2.8 [infra] `infra/staging/terraform/README.md` mínimo: «Si algo sale raro» (primero: sin `destroy`, mirar la
+- [x] 2.8 [infra] `infra/staging/terraform/README.md` mínimo: «Si algo sale raro» (primero: sin `destroy`, mirar la
   consola, volver al runbook manual solo por los problemas de Q6), requisitos, clave de API por sesión (crear, usar,
   borrar; la excepción de hasta 3 días durante el protocolo de capacidad y solo con la cuenta gratuita;
   `SecurityToken` como opción que exige instalar la CLI; «los agentes no leen `~/.oci/**`» y la sugerencia al owner
@@ -162,6 +162,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `409`), clave del host, `--phase host`, copia del estado, rotación de la clave de `deploy` (N8) y la regla de
   fusión hasta 35c (`tf.sh check` citado en el PR, N12). Verificar: un `node -e` encuentra esos encabezados, la frase
   «no leen `~/.oci/**`», «3 días» y «tf.sh check» en la regla de fusión.
+  Estado (2026-12-03): hecha. infra/staging/terraform/README.md mínimo; un node -e (chk de encabezados y frases) encuentra «Si algo sale raro», requisitos, clave de API por sesión, tf.sh check|plan|apply, «Sin capacidad», clave del host, --phase host, copia del estado, rotación de la clave de deploy, la regla de fusión con «tf.sh check», «no leen `~/.oci/**`» y «3 días», y no hay OCID ni IP; con el README ausente el chequeo falla. Quedan para 5.1 el anexo y «Reconstruir».
 - [ ] 2.9 [infra] `docs/runbooks/oracle-cloud-a1.md`: apartado nuevo «Crear el servidor con Terraform» (camino
   preferido) que remite al README; §2.4 y §4-10 **siguen vigentes** como camino alternativo, con una línea que lo dice,
   y una nota en §4 y §7: si Terraform ya creó la red, el camino manual usa **su** VCN y **su** lista
