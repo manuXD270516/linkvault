@@ -17,7 +17,8 @@ o bloques dinámicos, `VM.Standard.A1.Flex` con **2 OCPU y 12 GB** escritos como
 tenancy; su volumen de arranque SHALL tener entre 50 y 100 GB, el rendimiento por defecto y no conservarse ni al
 terminar la instancia ni al reemplazarlo. Las cuotas SHALL crearse solo al tomar la decisión de pago por uso, y el
 presupuesto con sus alertas real y de pronóstico solo si esa decisión es pasar a pago por uso. Cada plan SHALL
-comprobarse antes de aplicarse y fallar si contiene un tipo de recurso fuera de la lista.
+comprobarse antes de aplicarse y fallar si contiene un tipo de recurso fuera de la lista, o si sus valores
+planificados no tienen exactamente una instancia con esa forma, ese rendimiento de disco y sin conservar el volumen.
 
 #### Scenario: La forma no se puede ampliar por error
 
@@ -30,6 +31,12 @@ comprobarse antes de aplicarse y fallar si contiene un tipo de recurso fuera de 
 - **GIVEN** un plan que crea un `oci_core_volume`
 - **WHEN** `tf.sh apply` ejecuta `plan-check.mjs` sobre ese plan
 - **THEN** la comprobación SHALL fallar nombrando el tipo y `apply` NO SHALL ejecutarse
+
+#### Scenario: Un plan con otra forma o una segunda instancia
+
+- **GIVEN** un plan cuyo valor planificado tiene `ocpus` 4, o dos `oci_core_instance`
+- **WHEN** `tf.sh apply` ejecuta `plan-check.mjs` sobre ese plan
+- **THEN** la comprobación SHALL fallar y `apply` NO SHALL ejecutarse
 
 #### Scenario: Región distinta de la de origen
 
@@ -71,20 +78,25 @@ El script SHALL dejar el host con: zona UTC, sistema actualizado y actualizacion
 80 y 443 antes del rechazo de INPUT, Docker Engine con Compose y Buildx del repositorio oficial de Docker, `fail2ban`
 con la jaula de `sshd`, el usuario `deploy` solo con clave, shell `bash` y en el grupo `docker`, el fichero
 `/etc/ssh/sshd_config.d/01-linkvault.conf` sin contraseñas ni `root` y con `AllowUsers`, y el directorio
-`/srv/linkvault-staging` de `deploy`. SHALL fallar si INPUT no tiene una regla de rechazo. SHALL guardar las reglas con
-`netfilter-persistent save` solo si Docker no está instalado, y nunca recargar ni reiniciar `netfilter-persistent`; con
-Docker instalado SHALL editar el fichero de reglas de forma idempotente, validarlo y aplicar en vivo. La regla que
+`/srv/linkvault-staging` de `deploy`. SHALL instalarse a sí mismo en una ruta fija cuando se ejecuta desde otra, y
+leer sus valores públicos línea a línea, sin ejecutarlos como shell. SHALL fallar si INPUT no tiene una regla de
+rechazo. SHALL guardar las reglas con `netfilter-persistent save` solo si no hay cadenas ajenas a la imagen (`DOCKER*`,
+`f2b-*`), y nunca recargar ni reiniciar `netfilter-persistent`; si las hay, SHALL editar el fichero de reglas de forma
+idempotente, validarlo y aplicar en vivo. La regla que
 impide a los contenedores llegar a `169.254.169.254` SHALL aplicarla una unidad de systemd que corre después de
-`docker.service` y de `netfilter-persistent.service` y un temporizador que la repite cada 5 minutos. Solo si todo
-termina bien, el script SHALL escribir en la consola una marca de fin con el `sha256` del propio script. Los datos de
+`docker.service` y de `netfilter-persistent.service` y queda activa, y una segunda unidad, que no arranca Docker,
+SHALL repetirla cada 5 minutos desde un temporizador. Solo si todo termina bien, el script SHALL escribir en la
+consola una marca de fin con el `sha256` del propio script; si un paso falla, SHALL escribir en su lugar una marca de
+fallo con el número de paso. Los datos de
 arranque NO SHALL contener secretos: solo claves públicas.
 
 #### Scenario: El host recién creado pasa la fase host
 
 - **GIVEN** un host creado con `tf.sh apply` y su clave fijada en un `known_hosts` temporal
-- **WHEN** el operador ejecuta `bash infra/staging/check-host.sh --ip <ip> --ssh deploy@<ip> --known-hosts <tmp> --phase host --setup-sha <sha>`
+- **WHEN** el operador ejecuta `bash infra/staging/check-host.sh --ip <ip> --ssh deploy@<ip> --known-hosts <tmp> --phase host`
 - **THEN** la última línea SHALL ser `STAGING-CHECK: OK (n)`
 - **AND** E9, P1, P3, P6 y P7, que son regla de corte, SHALL estar en `OK`
+- **AND** P10 SHALL estar en `OK`: el script instalado en el host es el `host-setup.sh` del árbol de trabajo
 
 #### Scenario: Reejecutar el script en el host vivo
 
@@ -105,6 +117,13 @@ arranque NO SHALL contener secretos: solo claves públicas.
 - **WHEN** se ejecuta `bash infra/ci/repo-checks.sh`
 - **THEN** la comprobación `check-staging-terraform` SHALL fallar explicando el orden exigido
 
+#### Scenario: Un paso del script falla
+
+- **GIVEN** un paso de `host-setup.sh` que termina con error
+- **WHEN** el script se ejecuta
+- **THEN** la consola SHALL mostrar `LINKVAULT-HOST-SETUP-FAILED step=<n>`
+- **AND** NO SHALL mostrar `LINKVAULT-HOST-SETUP-OK` de esa ejecución
+
 #### Scenario: Una imagen sin la regla de rechazo
 
 - **GIVEN** un fichero de reglas sin `REJECT` en INPUT
@@ -120,10 +139,11 @@ arranque NO SHALL contener secretos: solo claves públicas.
 ### Requirement: El estado y las credenciales de Terraform nunca entran en el repositorio
 
 El estado de Terraform SHALL guardarse fuera del repositorio, y `tf.sh` SHALL negarse a planificar o aplicar si la
-ruta del estado está dentro del repositorio o sin configurar. Tras cada sesión, el estado y `terraform.tfvars` SHALL
+ruta del estado, normalizada, está dentro de cualquier work tree de git o sin configurar. Tras cada sesión, el estado y `terraform.tfvars` SHALL
 copiarse al mismo sitio que la copia de `.env.staging`, comparando sumas. Las credenciales SHALL ser una clave de API
-creada para la sesión desde la consola y borrada al terminarla; antes de pasar a pago por uso NO SHALL quedar ninguna
-clave de API activa. El repositorio SHALL ignorar ficheros de estado, de plan, de variables con valores, de
+creada para la sesión desde la consola y borrada al terminarla; solo durante el protocolo de capacidad y con la
+cuenta gratuita, una clave MAY vivir entre sesiones hasta 3 días, y SHALL borrarse al crearse el host, al agotarse el
+protocolo o antes de pasar a pago por uso. Antes de pasar a pago por uso NO SHALL quedar ninguna clave de API activa. El repositorio SHALL ignorar ficheros de estado, de plan, de variables con valores, de
 importación locales y `.terraform/`, y SHALL versionar solo un ejemplo de variables con marcadores. Una comprobación
 del repositorio, no cacheada, SHALL fallar si alguno de esos ficheros está versionado o si el ejemplo contiene algo
 con forma de OCID o de dirección IP.
@@ -136,7 +156,8 @@ con forma de OCID o de dirección IP.
 
 #### Scenario: Estado dentro del repositorio
 
-- **GIVEN** un backend configurado con una ruta dentro del repositorio
+- **GIVEN** un backend configurado con una ruta dentro del repositorio o de otro work tree de git, escrita como `C:…`
+  o como `/c/…`
 - **WHEN** el owner ejecuta `tf.sh plan`
 - **THEN** `tf.sh` SHALL negarse sin llamar a `terraform plan`
 
@@ -148,7 +169,7 @@ con forma de OCID o de dirección IP.
 
 #### Scenario: Fin de una sesión con la nube
 
-- **WHEN** el owner termina una sesión de `plan` o `apply`
+- **WHEN** el owner termina una sesión de `plan` o `apply` fuera del protocolo de capacidad
 - **THEN** la consola NO SHALL mostrar ninguna clave de API activa
 - **AND** las copias del estado y de `terraform.tfvars` SHALL tener la misma suma que los originales
 
@@ -166,8 +187,9 @@ terminar con el error tras un único intento y dejar creados solo recursos gratu
 reutiliza. El dominio de disponibilidad SHALL elegirse por variable, y el de fallo opcionalmente. Los intentos SHALL
 seguir el protocolo de 35b (45 minutos por sesión, cada dominio, dos rondas, tres días), anotados en una nota
 acumulada, y NO SHALL lanzarse desde un bucle, una tarea programada ni ninguna herramienta que reintente sola. Un
-error de límite o de cuota de la cuenta NO SHALL tratarse como falta de capacidad. Si tras dos sesiones del owner no
-hay host creado con Terraform, SHALL volverse al runbook manual sin rehacer lo creado.
+error de límite o de cuota de la cuenta NO SHALL tratarse como falta de capacidad. Si dos sesiones del owner chocan
+con un problema de código, herramienta o cuenta y no hay host, SHALL volverse al runbook manual sin rehacer lo
+creado; la falta de capacidad NO SHALL consumir ese plazo.
 
 #### Scenario: Out of host capacity
 
@@ -186,9 +208,11 @@ hay host creado con Terraform, SHALL volverse al runbook manual sin rehacer lo c
 
 La instancia y la IP pública reservada SHALL declararse con protección contra destrucción. Cada `apply` SHALL
 rechazar un plan con cualquier acción de destrucción o reemplazo, y uno que cambie el origen del disco de la
-instancia salvo que se pida una reconstrucción. La imagen SHALL fijarse por variable. Reconstruir SHALL reemplazar el
+instancia salvo que se pida una reconstrucción; una destrucción SHALL admitirse solo para recursos de
+gobernanza (cuotas y presupuesto) nombrados uno a uno. La imagen SHALL fijarse por variable. Reconstruir SHALL reemplazar el
 volumen de arranque desde la consola sin conservar el anterior, conservando la instancia, su forma y su IP reservada,
-y SHALL terminar copiando el script de preparación actual con la clave del host fijada y ejecutándolo; el camino por
+tras alinear las variables con la imagen y el tamaño elegidos y sincronizar el estado sin pedir una
+reconstrucción, y SHALL terminar copiando el script de preparación actual con la clave del host fijada y ejecutándolo; el camino por
 Terraform SHALL ser opcional. Tras reconstruir, la clave del host, el secreto `STAGING_SSH_HOST_KEY` y la huella
 anotada SHALL actualizarse.
 
@@ -204,24 +228,32 @@ anotada SHALL actualizarse.
 - **WHEN** el owner ejecuta `tf.sh apply` sin `--rebuild`
 - **THEN** `plan-check.mjs` SHALL fallar por el cambio en `source_details`
 
+#### Scenario: Apagar la gobernanza
+
+- **GIVEN** un plan que destruye `oci_limits_quota.staging`
+- **WHEN** el owner ejecuta `tf.sh apply` con `--allow-delete oci_limits_quota.staging`
+- **THEN** `plan-check.mjs` SHALL aceptarlo
+- **AND** con `--allow-delete oci_core_instance.staging` SHALL rechazar la opción
+
 #### Scenario: Reconstrucción ensayada por consola
 
 - **GIVEN** el host creado y la pila de 35b todavía desechable
-- **WHEN** el owner reemplaza el volumen de arranque en la consola, sincroniza el estado y ejecuta el script actual por `scp` y `sudo bash`
+- **WHEN** el owner reemplaza el volumen de arranque en la consola, pasa a `terraform.tfvars` la imagen y el tamaño elegidos, sincroniza el estado con `tf.sh plan --refresh-only` y ejecuta el script actual por `scp` y `sudo bash`
 - **THEN** el OCID de la instancia, su forma y su IP reservada SHALL ser los mismos
-- **AND** `check-host.sh --phase host --setup-sha <sha>` SHALL terminar en `STAGING-CHECK: OK` con la clave nueva fijada
+- **AND** `check-host.sh --phase host` SHALL terminar en `STAGING-CHECK: OK` con la clave nueva fijada
 - **AND** el plan siguiente SHALL salir sin cambios
 
 ### Requirement: La clave del host se obtiene por el proveedor
 
 La clave pública `ed25519` del host SHALL obtenerse del historial de consola de la instancia, copiado desde la consola
 web o, opcionalmente, capturado con la CLI de OCI, con un script de solo lectura que exige la marca de fin del script
-de preparación, falla si el historial muestra un error de preparación y acepta exactamente una línea `ssh-ed25519`.
+de preparación, falla si el historial muestra la marca de fallo del script o un error de preparación —aunque haya
+una marca de éxito anterior— y acepta exactamente una línea `ssh-ed25519`.
 Nunca SHALL obtenerse por la red del propio host.
 
 #### Scenario: Primer arranque sin terminar o fallido
 
-- **GIVEN** un historial sin la marca `LINKVAULT-HOST-SETUP-OK`, o con un error de la preparación
+- **GIVEN** un historial sin la marca `LINKVAULT-HOST-SETUP-OK`, o con `LINKVAULT-HOST-SETUP-FAILED step=<n>`
 - **WHEN** el owner ejecuta `infra/staging/host-key.sh --from-file <historial>`
 - **THEN** el script SHALL salir con código distinto de 0 y NO SHALL reintentar por su cuenta
 
@@ -235,7 +267,9 @@ Nunca SHALL obtenerse por la red del propio host.
 ### Requirement: El código del host se comprueba sin credenciales antes de cada sesión
 
 Antes de cada sesión con la nube, `tf.sh check` SHALL ejecutar `terraform fmt -check`, `validate` y `test` con la
-versión fijada de Terraform y un proveedor simulado, sin credenciales ni llamadas a Oracle. Ningún workflow SHALL
+versión fijada de Terraform y un proveedor simulado, sin credenciales ni llamadas a Oracle, y `tf.sh plan` SHALL
+ejecutarlo antes y negarse si falla. Hasta 35c, un PR que cambie `infra/staging/terraform/**` SHALL fusionarse solo
+con `tf.sh check` corrido sobre su cabeza y su resultado citado en la descripción del PR. Ningún workflow SHALL
 ejecutar `plan` ni `apply` contra la cuenta. El job de CI de Terraform queda para 35c.
 
 #### Scenario: Un test de plan detecta una IP efímera
@@ -249,3 +283,9 @@ ejecutar `plan` ni `apply` contra la cuenta. El job de CI de Terraform queda par
 - **GIVEN** un `terraform` instalado de otra versión que la de `.terraform-version`
 - **WHEN** el owner ejecuta `tf.sh plan`
 - **THEN** `tf.sh` SHALL negarse sin llamar a `terraform plan`
+
+#### Scenario: Plan con el código roto
+
+- **GIVEN** un cambio que deja un `.tf` sin formatear
+- **WHEN** el owner ejecuta `tf.sh plan`
+- **THEN** `tf.sh` SHALL ejecutar `check`, fallar en `fmt` y no llamar a `terraform plan`

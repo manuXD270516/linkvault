@@ -41,7 +41,8 @@ Restricciones que manda el contexto:
 - **`main` está congelado entre PR-1b y PR-2 de 35b**, salvo ventanas del owner (Q1).
 - **Ningún agente ni CI toca la nube.** Todo `apply` lo lanza el owner, con el `plan` revisado.
 - **El owner tiene poco tiempo y este change no debe retrasar el host** (debate ronda 1, PO-1 y PO-2): si Terraform no
-  da un host en dos sesiones, se vuelve al runbook manual sin rehacer nada (Q6).
+  da un host en dos sesiones con problemas propios (código, herramienta o cuenta), se vuelve al runbook manual sin
+  rehacer nada; la falta de capacidad no consume ese plazo (Q6).
 
 ## Goals / Non-Goals
 
@@ -120,14 +121,18 @@ mientras la cuota no exista (`count = 0`).
   cada sesión lo verifica (en la consola no queda ninguna clave de API activa), y **antes de pasar a pago por uso es
   obligatorio que no quede ninguna**. Así la clave, que equivale a administrar el tenancy y no pide MFA, vive horas y
   no meses.
+- **Excepción durante el protocolo de capacidad** (debate PO-14): mientras dure el protocolo de 35b 5.2 y **solo con
+  la cuenta gratuita**, la clave puede vivir entre sesiones, como mucho 3 días. Se borra obligatoriamente al crearse el
+  host, al agotarse el protocolo o antes de pasar a pago por uso, lo que pase primero.
 - **Opción:** `auth = "SecurityToken"` con `oci session authenticate` (token de sesión de una hora obtenido por el
   navegador con MFA), para quien ya tenga la CLI `oci` instalada (supuesto S7). No es el camino por defecto porque
-  exige la CLI (PO-5).
+  **exige instalar la CLI `oci`**, que el camino por defecto no necesita (PO-5, PO-14).
 - **La CLI `oci` es opcional** (PO-5). Nada del camino por defecto la necesita: la clave del host sale del historial
   copiado desde la consola web (D5) y la comprobación de credenciales es un `plan` que lee los dominios de
   disponibilidad.
-- **Los agentes no leen `~/.oci/**`**: lo dice el README de Terraform, y se suma a la lista de lecturas prohibidas de
-  la sesión cuando se trabaje este change.
+- **Los agentes no leen `~/.oci/**`**: lo dice el README de Terraform. El change no toca ninguna configuración de
+  permisos; el README sugiere **al owner** sumar por su cuenta una regla de denegación de lectura de `~/.oci/**` en
+  la configuración de permisos de Claude Code (debate N11, Q8).
 
 ### D3. La imagen se fija a propósito
 
@@ -143,7 +148,9 @@ el script **no** pasa por `templatefile`:
 - `write_files` con `encoding: b64` y `content = filebase64("host-setup.sh")` →
   `/usr/local/sbin/linkvault-host-setup.sh` (0755). Así ni `${…}` de bash ni `%{…}` pueden interpretarse como plantilla.
 - `write_files` → `/etc/linkvault/host-setup.env` (0644) con `DEPLOY_SSH_PUBLIC_KEY=…` y `ADMIN_USER=ubuntu`: solo
-  claves **públicas**.
+  claves **públicas**. La variable de Terraform valida `^ssh-ed25519 [A-Za-z0-9+/]+={0,2}$` (sin comentario), y el
+  script lee el fichero **línea a línea**, aceptando solo esas dos claves y el mismo formato, **sin `source`** (debate
+  N8): un valor malformado no se ejecuta como shell.
 - `runcmd`: ejecutar el script. Nada más.
 - Tamaño: el `user_data` codificado no supera el límite de Oracle (32 KB, supuesto S9); el guardia mide el script y la
   plantilla (D9).
@@ -151,15 +158,24 @@ el script **no** pasa por `templatefile`:
 **El script** (`infra/staging/terraform/host-setup.sh`) tiene `set -euo pipefail`, una función `main` que llama a los
 pasos en orden, una línea de registro por paso y, para `apt`, `-o DPkg::Lock::Timeout=600` (debate R10: en el primer
 arranque `unattended-upgrades` puede tener el candado). Cada paso comprueba antes de cambiar, así que se puede volver
-a ejecutar en un host vivo. **Orden**, vigilado por el guardia dentro del bloque `main`:
+a ejecutar en un host vivo. Además:
+
+- **Se instala a sí mismo** (debate N1): si `$0` no es `/usr/local/sbin/linkvault-host-setup.sh` (por ejemplo, la
+  copia por `scp` de D8), `main` empieza copiándose ahí con `install -m 0755`, para que P10 compare siempre el script
+  que corrió por última vez.
+- **Marca de fallo** (debate N7): `trap … ERR` escribe `LINKVAULT-HOST-SETUP-FAILED step=<n>` en `/dev/console`
+  antes de salir; así el historial de consola dice qué paso falló, y `host-key.sh` se niega si la ve.
+
+**Orden**, vigilado por el guardia dentro del bloque `main`:
 
 1. UTC.
 2. `apt-get update` y `full-upgrade` no interactivos.
 3. **`iptables` INPUT 80/443** (debate R9 y R12):
    - el script **falla** si INPUT no tiene un `REJECT` (la imagen no es la esperada, supuesto S10);
    - si faltan, inserta `ACCEPT` de TCP 80 y 443 con estado `NEW` justo antes del primer `REJECT` (posición calculada);
-   - **si `dockerd` no está instalado**, `netfilter-persistent save` (primer arranque: es el único momento seguro);
-   - **si Docker ya está instalado** (reejecución en un host vivo), no hay `save`: edita
+   - **`netfilter-persistent save` solo si `iptables-save` no muestra cadenas ajenas a la imagen** (`DOCKER*`,
+     `f2b-*`) (debate N9; antes decía «si `dockerd` no está instalado», que no cubre un `fail2ban` ya arrancado);
+   - **si las hay** (reejecución en un host vivo), no hay `save`: edita
      `/etc/iptables/rules.v4` de forma idempotente (añade las dos líneas antes del `REJECT` de `INPUT` si faltan),
      valida el resultado con `iptables-restore --test` y aplica en vivo con `iptables -I`;
    - nunca `netfilter-persistent reload` ni `restart`: vaciarían en vivo las cadenas de Docker.
@@ -172,15 +188,19 @@ a ejecutar en un host vivo. **Orden**, vigilado por el guardia dentro del bloque
    porque en `sshd` gana el primer valor leído. `sshd -t` y, solo si pasa, `systemctl restart ssh`.
 9. `/srv/linkvault-staging` de `deploy`.
 10. **Regla 12.7** (debate R11):
-    - `linkvault-metadata-guard.service`: `Type=oneshot`, `After=docker.service netfilter-persistent.service`,
-      `Requires=`/`PartOf=`/`WantedBy=docker.service`; `ExecStart` comprueba con `iptables -C DOCKER-USER -d
-      169.254.169.254/32 -j DROP` e inserta con `-I` solo si falta; falla si la cadena no existe;
-    - `linkvault-metadata-guard.timer` cada 5 minutos, que repite la unidad por si algo vació la cadena sin reiniciar
-      Docker (supuesto S11);
+    - **dos unidades** (debate N5), con el mismo `ExecStart` idempotente (comprueba con `iptables -C DOCKER-USER -d
+      169.254.169.254/32 -j DROP`, inserta con `-I` solo si falta, falla si la cadena no existe):
+      - `linkvault-metadata-guard.service`: `Type=oneshot`, `RemainAfterExit=yes`, `After=docker.service
+        netfilter-persistent.service`, `Requires=`/`PartOf=`/`WantedBy=docker.service`: corre cada vez que arranca
+        Docker y queda `active`;
+      - `linkvault-metadata-guard-recheck.service`: `Type=oneshot` sin `RemainAfterExit`, `Requisite=docker.service`
+        (no arranca Docker si está parado), disparada por `linkvault-metadata-guard.timer` cada 5 minutos, por si algo
+        vació la cadena sin reiniciar Docker (supuesto S11). Un `oneshot` con `RemainAfterExit=yes` no se volvería a
+        ejecutar desde el temporizador: por eso son dos;
     - nunca `netfilter-persistent save`.
 11. **Marca de fin:** solo si todo lo anterior terminó bien, el script escribe `LINKVAULT-HOST-SETUP-OK sha256=<sha
-    del propio script>` en `/dev/console` (debate R10). Un fallo en cualquier paso termina el script con `set -e` sin
-    escribirla, y cloud-init lo registra como error.
+    del propio script>` en `/dev/console` (debate R10). Un fallo en cualquier paso escribe en su lugar la marca de
+    fallo (N7) y termina el script; cloud-init lo registra como error.
 
 **Sin reinicio automático**: el owner copia la clave del host del historial antes de reiniciar (D5).
 **Sin secretos en `user_data`**: lo leen los procesos del host en `169.254.169.254` y queda en el estado; los
@@ -198,7 +218,8 @@ script:
 
 1. exige `LINKVAULT-HOST-SETUP-OK` (sin ella: cloud-init no terminó o falló; sale ≠0 y pide mirar el historial, **sin
    reintentar**);
-2. falla si el historial muestra un error de cloud-init o de la marca de error del script (`fails_with_setup_error`);
+2. falla si el historial muestra `LINKVAULT-HOST-SETUP-FAILED` o un error de cloud-init (`fails_with_setup_error`),
+   citando el paso, aunque más arriba haya una marca de éxito de una ejecución anterior;
 3. extrae la única línea `ssh-ed25519 …` entre `-----BEGIN SSH HOST KEY KEYS-----` y `-----END SSH HOST KEY KEYS-----`;
    cero o más de una → sale ≠0;
 4. imprime la clave sin comentario y su huella `SHA256:`.
@@ -218,9 +239,16 @@ Oracle sobre TLS con sesión con MFA, no el puerto 22 que se quiere autenticar.
 - **`infra/staging/terraform/tf.sh`** (debate R7) es la única forma documentada de ejecutar Terraform aquí:
   - `tf.sh check`: `fmt -check -recursive`, `init -backend=false -lockfile=readonly`, `validate` y `test` (sin
     credenciales; es lo que sustituye al job de CI mientras este se difiere, Q3);
-  - `tf.sh plan` y `tf.sh apply`: **se niegan** si la ruta del estado configurado está dentro del repositorio o no
-    está configurada, o si la versión de `terraform` no es la de `.terraform-version`; `plan` siempre con `-out`, y
-    `apply` solo de un plan guardado que haya pasado `plan-check.mjs` (D9);
+  - `tf.sh plan` y `tf.sh apply`: **se niegan** si la ruta del estado no está configurada o cae **dentro de cualquier
+    work tree de git** (no solo de este repositorio: también el checkout principal y otros worktrees), o si la versión
+    de `terraform` no es la de `.terraform-version`. La ruta se normaliza antes de comparar (`cygpath -m` en Git
+    Bash), así que `C:\…`, `C:/…` y `/c/…` dan lo mismo (debate N6);
+  - `tf.sh plan` **ejecuta `check` antes** y se niega si falla (debate PO-17); siempre con `-out`, y pasa el plan
+    por `plan-check.mjs`;
+  - `tf.sh plan --refresh-only`: para sincronizar el estado tras una reconstrucción por consola (D8); también pasa
+    por `plan-check.mjs`;
+  - `tf.sh apply` solo aplica un plan guardado que haya pasado `plan-check.mjs` (D9), con las mismas opciones con
+    que se planificó (`--rebuild`, `--allow-delete`);
   - no reintenta nada.
 - **Qué contiene el estado:** OCID, IP reservada, región, `user_data` renderizado (claves públicas y el script) y,
   con pago por uso, el correo de las alertas. Sin claves privadas. No da acceso, pero el repositorio público no debe
@@ -232,7 +260,11 @@ Oracle sobre TLS con sesión con MFA, no el puerto 22 que se quiere autenticar.
 - **`terraform.tfvars.example`** con marcadores `<…>`; el guardia rechaza en él algo con forma de OCID o de IPv4.
 - **Si algo sale raro** (debate PO-11), en el README antes que nada: **no** ejecutar `destroy`; mirar la consola; si
   no está claro qué pasó, volver al runbook manual (Q6) y avisar. Los procedimientos de recuperación (`import` tras
-  perder el estado, `state rm` de una instancia `tainted`) van a un **anexo** del README, no al camino normal.
+  perder el estado, `state rm` de una instancia `tainted`, importar un host creado a mano) van a un **anexo** del
+  README, no al camino normal.
+- **Rotación de la clave de `deploy`** (debate N8), en el README: nueva clave fuera del repositorio, su pública en
+  `terraform.tfvars` y en `/etc/linkvault/host-setup.env`, reejecutar el script, actualizar `STAGING_SSH_KEY` y la
+  huella, y quitar la vieja de `authorized_keys`.
 
 ### D7. «Out of host capacity»: un `apply` es un intento
 
@@ -252,14 +284,17 @@ Oracle sobre TLS con sesión con MFA, no el puerto 22 que se quiere autenticar.
 ### D8. Reconstrucción: «Replace boot volume» por consola, el script rehace el host
 
 **Camino principal (debate PO-10): el de 35b D14.** En la consola, *Instancia → Replace boot volume*, con la imagen
-Ubuntu 24.04 `aarch64` y la opción **«Preserve the boot volume»** desmarcada (debate R3); después `tf.sh` con
-`apply -refresh-only` para que el estado vea el disco nuevo, y un `plan` que tiene que salir sin cambios.
+Ubuntu 24.04 `aarch64` y la opción **«Preserve the boot volume»** desmarcada (debate R3). Después, **antes de
+refrescar** (debate N2), se pasan a `terraform.tfvars` el OCID de la imagen y el tamaño de disco elegidos en la
+consola; `tf.sh plan --refresh-only` y `tf.sh apply` de ese plan para que el estado vea el disco nuevo; y un
+`tf.sh plan` normal que tiene que salir **sin cambios**. **Nunca `--rebuild` después de una reconstrucción por
+consola**: con `terraform.tfvars` desalineado, propondría reemplazar otra vez el disco recién hecho.
 
 **Siempre al final (debate R1):** el disco nuevo vuelve a ejecutar el `user_data` de la instancia, que puede ser más
 viejo que el `host-setup.sh` de la rama. Por eso **toda** reconstrucción termina copiando el `host-setup.sh` actual con
 `scp` (con `StrictHostKeyChecking=yes` y `UserKnownHostsFile=<tmp>` con la clave nueva ya fijada, debate R15) y
-ejecutándolo con `sudo bash`, y la fila P10 (`--setup-sha <sha256>`) comprueba que el script instalado en el host es
-el de ese commit.
+ejecutándolo con `sudo bash` (el script se instala a sí mismo, N1), y la fila P10 comprueba que el script instalado
+en el host es el del árbol de trabajo (o el sha dado con `--setup-sha`).
 
 **Camino opcional, por Terraform, probado una vez:** cambiar `image_ocid` a una imagen más nueva y `tf.sh plan
 --rebuild`. Si el plan muestra `oci_core_instance.staging` con `source_details` como «update in-place» (supuesto S2),
@@ -292,9 +327,16 @@ de la lista de seguridad, lista por defecto vacía, `prevent_destroy` efectivo, 
 
 - falla ante cualquier acción `delete` o `replace` (`["delete","create"]` o `["create","delete"]`);
 - falla ante cualquier cambio en `source_details` de la instancia, salvo con `--rebuild`;
+- falla ante cualquier `delete` salvo con `--allow-delete <dirección>`, que **solo** acepta direcciones de recursos de
+  `governance.tf` (`oci_limits_quota.*`, `oci_budget_*`) y una por opción (debate N13: apagar la gobernanza);
 - falla si algún recurso del plan es de un tipo fuera de la lista de D1;
-- falla si la configuración del plan no fija el proveedor en `9.15.0` o no tiene `disable_auto_retries = true`;
+- **sobre el valor planificado** (debate PO-17, N3): exactamente una `oci_core_instance`, con `shape` =
+  `VM.Standard.A1.Flex`, `ocpus` = 2, `memory_in_gbs` = 12, `boot_volume_vpus_per_gb` = 10 e
+  `is_preserve_boot_volume_enabled` = false;
 - imprime solo direcciones de recursos y acciones, nunca valores.
+
+Proveedor fijado y reintentos apagados **no** los mira `plan-check.mjs`: los cubren el fichero de bloqueo (`init
+-lockfile=readonly`) y los tests (PO-17).
 
 **3. Guardia del repositorio** (`tools/repo-checks/src/staging-terraform.check.mjs`), solo lo que ni los tests ni el
 plan ven porque está en el texto o en el índice de git, comparando **sin comentarios**:
@@ -305,10 +347,11 @@ plan ven porque está en el texto o en el índice de git, comparando **sin comen
    `terraform.tfvars.example`; nunca imprime el valor;
 3. la forma literal: `shape = "VM.Standard.A1.Flex"`, `ocpus = 2`, `memory_in_gbs = 12`, `boot_volume_vpus_per_gb =
    10`;
-4. estructura (debate R4): ningún `module`; ni `count`, `for_each` ni `dynamic` en la instancia; una sola
+4. **opcional y diferible** (debate PO-18; lo crítico lo cubren los tests y `plan-check.mjs`): estructura (debate R4):
+   ningún `module`; ni `count`, `for_each` ni `dynamic` en la instancia; una sola
    `oci_core_instance`; un solo bloque `provider` y sin `alias`;
 5. en `host-setup.sh`, dentro del bloque `main`: el paso de `iptables` va antes de Docker y de `fail2ban`, hay a lo
-   sumo un `netfilter-persistent save` y va condicionado a que no haya `dockerd`, no aparecen `netfilter-persistent
+   sumo un `netfilter-persistent save` y va condicionado a que `iptables-save` no muestre cadenas `DOCKER*` ni `f2b-*`, no aparecen `netfilter-persistent
    reload` ni `restart`, y la marca de fin es lo último;
 6. sintaxis de plantilla: el script se entrega con `filebase64("host-setup.sh")`, nunca con `templatefile`, y no
    contiene `%{`;
@@ -326,17 +369,17 @@ milisegundos.
 | id | Comprobación | Regla de corte |
 |---|---|---|
 | E9 | 27017, 6379 y 8080 cerrados desde fuera (existente) | **sí** |
-| P1 | 80 y 443 no filtrados: `curl --connect-timeout 5` contra cada puerto termina en «connection refused» (código 7), no en plazo agotado ni «no route to host» (debate R14; probado desde Windows en la tarea 2.6) | **sí** |
+| P1 | 80 y 443 no filtrados: `curl --connect-timeout 5` contra cada puerto da **OK solo con código 7 y un mensaje que contiene «refused»** (debate N4); plazo agotado, «no route to host» u otro código 7 = FALLO. Si en la plataforma del operador curl no distingue el rechazo del ICMP de la imagen (lo prueba la tarea 2.6), P1 pasa a `INFO` y deja de ser regla de corte en esa plataforma | **sí** |
 | H1 | SSH solo con clave (existente) | |
 | P2 | `aarch64`, 2 CPU y `MemTotal` entre 11 y 12 GiB | |
 | P3 | `cloud-init status --format json`: `status` = `done` y `errors` vacío (debate R10) | **sí** |
 | P4 | `docker version`, `docker compose version`, `docker buildx version` | |
 | P5 | `deploy` en `docker`, shell `/bin/bash` | |
 | P6 | **textual**: `01-linkvault.conf` es el primero de `sshd_config.d` y tiene las cuatro líneas. El valor efectivo (`sudo sshd -T`) lo comprueba el owner aparte (tarea 3.5) | **sí** |
-| P7 | `fail2ban`, `unattended-upgrades`, `linkvault-metadata-guard.service` y `.timer` activos y habilitados | **sí** |
+| P7 | `fail2ban` y `unattended-upgrades` activos y habilitados; `linkvault-metadata-guard.service` `active` (por `RemainAfterExit`) y habilitado; `linkvault-metadata-guard.timer` activo y habilitado; `linkvault-metadata-guard-recheck.service` no `failed` (N5) | **sí** |
 | P8 | zona `UTC` | |
 | P9 | `/srv/linkvault-staging` de `deploy` | |
-| P10 | con `--setup-sha <sha>`: el `sha256` de `/usr/local/sbin/linkvault-host-setup.sh` es el dado (debate R1) | |
+| P10 | el `sha256` de `/usr/local/sbin/linkvault-host-setup.sh` es el de `--setup-sha` o, sin esa opción, el del `infra/staging/terraform/host-setup.sh` del árbol de trabajo (debate R1, PO-16) | |
 | H4 | fuera de loopback solo escucha 22 (existente) | |
 | H7 | el host llega a la dirección de metadatos (existente) | |
 
@@ -370,6 +413,10 @@ verificaciones:
 | 9.1-9.3 ensayo | D8 por consola (6.1-6.2) | sin cambios; 9.2 y la parte de `iptables` de 9.3 pasan a ser comprobación |
 | 5.7 directorio fijo | `host-setup.sh` | sin cambios |
 | 5.10 cuotas y presupuesto | `governance.tf` (3.8) | sin cambios |
+
+**Fusión hasta 35c** (debate N12): mientras el job de CI de Terraform no exista, un PR que cambie
+`infra/staging/terraform/**` solo se fusiona con `tf.sh check` corrido sobre su cabeza y su resultado citado en la
+descripción del PR.
 
 **Runbook de Oracle (debate PO-1):** el tramo 1 le añade un apartado «Crear el servidor con Terraform» como camino
 **preferido**; §2.4 y §4-10 **siguen vigentes como camino alternativo** y no se marcan «no soportado» hasta que pasen
@@ -416,7 +463,10 @@ aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de s
 - **R8 [El primer `plan` choca con recursos o políticas creados a mano]** → Q5 y S8.
 - **R9 [El camino Terraform de reconstrucción no funciona (S2)]** → el principal es la consola.
 - **R10 [Se publica un dato de la cuenta]** → guardia, puntos 1-2; `plan-check.mjs` no imprime valores.
-- **R11 [Terraform retrasa el host]** → Q6: plazo de dos sesiones y vuelta al runbook manual sin rehacer nada.
+- **R11 [Terraform retrasa el host]** → Q6: dos sesiones con problemas de código, herramienta o cuenta, y vuelta al
+  runbook manual sin rehacer nada; la falta de capacidad no consume ese plazo.
+- **R12 [Una clave de API vive días durante el protocolo de capacidad]** → solo con la cuenta gratuita, tope de 3 días
+  y borrado obligatorio al crear el host, al agotar el protocolo o antes de pagar por uso (PO-14).
 
 ## Open Questions
 
@@ -429,9 +479,7 @@ aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de s
   - (c) Esperar a cerrar la fila 35 y seguir con el runbook manual.
 
   **Recomendación: (a).** En cualquier caso **el `apply` puede hacerse desde la rama antes de la fusión** (debate
-  PO-7): la fusión no está en la ruta crítica del host. Con este change, **35b 6.3 usa la alternativa escrita**
-  (`cd-staging` a mano sobre `main`), porque el plazo para relanzar la corrida del PR-1b vence el 2026-12-07 y el host
-  no estará antes (debate R19).
+  PO-7): la fusión no está en la ruta crítica del host. Lo de 35b 6.3 es la Q7.
 - **Q2 [no bloqueante] ¿Cuándo entran cuotas y presupuesto?**
   - (a) Con la decisión de 35b 5.10: `governance_enabled` al decidir (sea sí o no), `payg_budget_enabled` solo si la
     decisión es pasar a pago por uso, en el mismo momento de convertir la cuenta (D1).
@@ -461,13 +509,34 @@ aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de s
   **Recomendación:** responder con lo que muestre la consola; sin respuesta, (a), y si el primer `plan` propone crear
   algo que ya existe, se detiene y se pasa a (b).
 - **Q6 [bloqueante para 3.1] ¿Hasta cuándo se insiste con Terraform?** (debate PO-1)
-  - (a) Plazo: **dos sesiones del owner desde 3.1**. Si al terminar la segunda no hay host creado con Terraform (por
-    capacidad o por cualquier problema del código o de la cuenta), se vuelve al runbook manual **sin rehacer nada**:
-    lo que Terraform haya creado (compartimento, red) sirve tal cual para el camino manual, y este change sigue en el
-    tramo 2 o se aparca. La falta de capacidad A1 cuenta para el protocolo de 35b igual por los dos caminos.
+  - (a) Plazo: **dos sesiones del owner desde 3.1 con problemas de código, herramienta o cuenta** (debate PO-13, N10):
+    S1 resulta falso, `tf.sh check` o `tf.sh plan` no pasan, la autenticación falla, o `plan-check.mjs` da rojo sin
+    una causa clara. Si al terminar la segunda sesión con uno de esos problemas no hay host, se vuelve al runbook
+    manual **sin rehacer nada**: si Terraform ya creó la red, el camino manual usa **su** VCN y **su** lista
+    `linkvault-staging`, no la por defecto (nota en §4 y §7 del runbook, tarea 2.9), y un host creado a mano después
+    se importa antes del tramo 2 (anexo del README). **«Out of host capacity» no consume este plazo**: se sigue el
+    protocolo de 35b 5.2 con Terraform hasta agotarlo, y agotarlo lleva a la regla de corte 1, no al runbook manual,
+    que tendría el mismo problema.
   - (b) Sin plazo: Terraform hasta que salga.
 
-  **Recomendación: (a).** El host es la ruta crítica de 35b; este change no puede retrasarlo.
+  **Recomendación: (a).** El host es la ruta crítica de 35b; este change no puede retrasarlo por sus propios fallos, y
+  la falta de capacidad no es uno de ellos.
+- **Q7 [bloqueante antes del 2026-12-07] ¿Cómo se hace el primer despliegue de 35b (6.3)?** (debate PO-15, antes en Q1
+  por R19) La corrida `42344081533` del PR-1b solo se puede relanzar hasta el **2026-12-07**, y el host no estará
+  antes.
+  - (a) Usar la alternativa escrita de 35b 6.3: `cd-staging` a mano sobre `main` fuera del modo de prueba, cuando el
+    host y los secretos existan. Desde esa corrida cuentan los 30 días de 9.4 y 11.6.
+  - (b) Intentar tener host y secretos antes del 2026-12-07 para relanzar la corrida original.
+
+  **Recomendación: (a).** **Si no se decide antes del 2026-12-07**, la corrida vence y queda solo (a) de hecho, pero
+  sin anotar en 35b ni en `RUNBOOK-DESPLIEGUE.md` qué corrida es la de referencia para los plazos de 9.4 y 11.6.
+- **Q8 [no bloqueante, sugerencia al owner] ¿Una regla de denegación de `~/.oci/**`?** (debate N11) El change no
+  edita ninguna configuración de permisos. Se sugiere al owner sumar, por su cuenta, una regla que deniegue la lectura
+  de `~/.oci/**` en la configuración de permisos de Claude Code, como ya ocurre con `.env*`.
+  - (a) La suma el owner.
+  - (b) No: basta con la instrucción del README.
+
+  **Recomendación: (a).** Una instrucción se puede pasar por alto; una denegación no.
 
 ## Debate ronda 1
 
@@ -507,4 +576,32 @@ Critic: P0 = 0, 10 P1, 9 P2. Business: V0 = 3. Decisiones de la sesión principa
 | R18 | critic | adaptado: `mock_data` por defecto en cada test; el guardia rechaza `\r` y mira el orden en `main`; `shellcheck` diferido con el job (local, opcional) | coherente con PO-8 |
 | R19 | critic | aceptado: línea en Q1 sobre 35b 6.3 y el plazo del 2026-12-07 | el plazo vence antes que el host |
 
-Pendiente: ronda 2.
+
+## Debate ronda 2
+
+Critic: P0 = 0 (N1-N13). Business: V0 = 1 (PO-13 a PO-18). Decisiones de la sesión principal como `reflect`
+(2026-12-03), sobre `d9f8be1a`.
+
+| id | origen | decisión | motivo |
+|---|---|---|---|
+| PO-13 | business (V0) | aceptado con N10: Q6 solo por problemas de código, herramienta o cuenta; la falta de capacidad sigue el protocolo de 35b 5.2 con Terraform y no consume el plazo; 3.4 corregida | el runbook manual tendría el mismo problema de capacidad |
+| PO-14 | business | aceptado: durante el protocolo de capacidad y solo con la cuenta gratuita, la clave de API puede vivir hasta 3 días; borrado obligatorio al crear el host, al agotar el protocolo o antes de pago por uso; `SecurityToken` exige la CLI (D2, R12, 3.7) | crear una clave por intento era fricción sin beneficio en ese tramo |
+| PO-15 | business | aceptado: la decisión sobre 35b 6.3 sale de Q1 y pasa a Q7, con fecha y consecuencia de no decidir | es una decisión distinta, con plazo propio |
+| PO-16 | business | aceptado: sin `--setup-sha`, P10 compara con el `host-setup.sh` del árbol de trabajo (D9) | un argumento menos que olvidar |
+| PO-17 | business | conciliado con N3: `plan-check.mjs` deja proveedor y reintentos (lock y tests) y exige sobre el valor planificado una sola instancia con la forma, el rendimiento y el no conservar; `tf.sh plan` corre `check` antes (D6, D9; 2.3, 2.4) | cada comprobación donde ve el dato real |
+| PO-18 | business | aceptado: el guardia estructural (4.2) es opcional y diferible (D9) | lo crítico lo cubren tests y `plan-check.mjs` |
+| N1 | critic | aceptado: `main` se instala a sí mismo en `/usr/local/sbin/linkvault-host-setup.sh` si `$0` es otra ruta; caso en 2.2 (D4) | P10 tiene que mirar el script que corrió |
+| N2 | critic | aceptado: en 6.1, imagen y tamaño de la consola a `terraform.tfvars` antes de `tf.sh plan --refresh-only`; caso en 2.3; nunca `--rebuild` tras una reconstrucción por consola (D6, D8) | evitar que el plan siguiente reemplace el disco recién hecho |
+| N3 | critic | ver PO-17; casos `rejects_shape_change` y `rejects_second_instance` en 2.4 | — |
+| N4 | critic | aceptado: P1 OK solo con código 7 y «refused»; caso con `REJECT --reject-with icmp-host-prohibited` que da FALLO; si la plataforma no distingue, P1 = INFO (D9, 2.6) | el código 7 solo no distingue el ICMP de la imagen |
+| N5 | critic | aceptado: dos unidades (`…-guard.service` con `RemainAfterExit=yes` y `…-guard-recheck.service` con `Requisite=docker.service`, disparada por el temporizador); P7 según eso (D4, D9, 2.2) | un `oneshot` con `RemainAfterExit` no se repite desde un temporizador |
+| N6 | critic | aceptado: `tf.sh` normaliza con `cygpath -m` y rechaza rutas dentro de cualquier work tree de git; casos `C:\`, `/c/` y checkout principal (D6, 2.3) | en Windows la misma ruta tiene tres formas |
+| N7 | critic | aceptado: `trap … ERR` escribe `LINKVAULT-HOST-SETUP-FAILED step=<n>`; `host-key.sh` falla si la ve (D4, D5) | el historial tiene que decir qué falló |
+| N8 | critic | aceptado: validación `^ssh-ed25519 [A-Za-z0-9+/]+={0,2}$` sin comentario, lectura línea a línea sin `source`, rotación de la clave de `deploy` en el README (D4, D6) | un valor malformado no debe ejecutarse como shell |
+| N9 | critic | aceptado: `save` solo si `iptables-save` no muestra cadenas `DOCKER*` ni `f2b-*`; si las hay, edición del fichero (D4) | `fail2ban` también añade cadenas |
+| N10 | critic | ver PO-13; nota en §4 y §7 del runbook manual sobre la VCN y la lista de Terraform; un host manual se importa antes del tramo 2 (2.9) | no duplicar la red |
+| N11 | critic | adaptado: sugerencia al owner (Q8) de una regla de denegación de `~/.oci/**` en sus permisos de Claude Code; el change no edita permisos | la configuración de permisos es del owner |
+| N12 | critic | aceptado: hasta 35c, un PR que cambie `infra/staging/terraform/**` se fusiona solo con `tf.sh check` corrido y citado en el PR (D11, ADR-073, fila 47) | sin job de CI, la comprobación tiene que dejar rastro |
+| N13 | critic | aceptado: `--allow-delete <dirección>` limitado a recursos de `governance.tf`, con caso (D9, 2.4) | apagar la gobernanza no debe obligar a saltarse `plan-check.mjs` |
+
+Pendiente: ronda 3.
