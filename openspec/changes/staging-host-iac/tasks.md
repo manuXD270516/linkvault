@@ -1,225 +1,237 @@
 ## 0. Antes de aplicar
 
 Cada tarea cabe en menos de una hora y dice qué se ejecuta para darla por cerrada. Los **guardias** (el check de
-`repo-checks`, los tests de plan, el job de CI) llevan su **falsación**: se rompe a propósito lo que vigilan, se ve el
-rojo y se restaura. La documentación se verifica con un `node -e` de un solo uso que busca encabezados o frases
-concretas. Para contar se usa `node`, no `grep -c` (el proxy de la shell altera la salida). Decisiones D1-D12,
-supuestos S1-S6 y preguntas Q1-Q5 en `design.md`.
+`repo-checks`, los tests de plan, `plan-check.mjs`, los casos de los scripts) llevan su **falsación**: se rompe a
+propósito lo que vigilan, se ve el rojo y se restaura. La documentación se verifica con un `node -e` de un solo uso que
+busca encabezados o frases concretas. Para contar se usa `node`, no `grep -c`. Decisiones D1-D12, supuestos S1-S11,
+riesgos R1-R11 y preguntas Q1-Q6 en `design.md`; el debate, en su sección «Debate ronda 1».
 
-**La nube es del owner.** Las tareas «Owner:» las ejecuta el owner, o un agente **solo** con su confirmación
-explícita en esa sesión y para esa tarea. Ningún agente ni workflow ejecuta `terraform plan` o `apply` contra la
-cuenta, `oci` con escritura ni nada que cree recursos. **Repositorio público:** ninguna nota de tarea lleva IP, OCID,
-región, nombre del tenancy, huellas de la cuenta ni salidas de `terraform output`; las salidas se vuelcan a ficheros
-del scratchpad y se leen con `node`.
+**Dos tramos (D11).** **Tramo 1** (grupos 1-3): lo mínimo para crear el host, y su creación. **Tramo 2** (grupos 4-7):
+con el host ya creado, el guardia del repositorio, la documentación completa, la reconstrucción y el cierre. El tramo 2
+no empieza hasta cerrar 3.6, o hasta que Q6 mande volver al runbook manual.
 
-- [ ] 0.1 [infra] Las respuestas del owner a Q1-Q5 están anotadas debajo de cada pregunta del `design.md`, en una línea
-  que empieza por «Respuesta del owner (AAAA-MM-DD):». Si Q1 = (c), el change se detiene acá. Si Q2, Q3 o Q4 no son
-  (a), se ajustan D1, D9 o D6, la spec y estas tareas antes de seguir. Verificar: un `node -e` que cuente las líneas
-  «Respuesta del owner (20» en `openspec/changes/staging-host-iac/design.md` da al menos `1` (Q1), y `5` si el owner
-  contestó todas.
-- [ ] 0.2 [infra] Comprobar los supuestos S1, S2, S5 y S6 en la documentación del proveedor `oracle/oci` **9.15.0**
-  (registro de Terraform: `oci_core_instance` —`source_details`, `is_preserve_boot_volume_enabled`, `metadata`—, el
-  bloque `provider` —`disable_auto_retries`, `retry_duration_seconds`— y `oci_limits_quota`) y anotar en cada supuesto
-  del `design.md` «Comprobado (fuente: <URL>): …» o «Sin respuesta en la documentación: se comprueba en la tarea N».
-  Si S1 es falso, se detiene el change y se replantea D7 antes de escribir código. Verificar: un `node -e` encuentra
-  «Comprobado» o «Sin respuesta» en S1, S2, S5 y S6.
+**La nube es del owner.** Las tareas «Owner:» las ejecuta el owner, o un agente **solo** con su confirmación explícita
+en esa sesión y para esa tarea. Ningún agente ni workflow ejecuta `plan` o `apply` contra la cuenta, la CLI `oci` con
+escritura ni nada que cree recursos, y **ningún agente lee `~/.oci/**`**. **Cada sesión con la nube termina con 3.7**
+(copia del estado y de `terraform.tfvars`, y la clave de API de la sesión borrada). **Repositorio público:** ninguna
+nota lleva IP, OCID, región, nombre del tenancy ni salidas de `terraform output`; las salidas se vuelcan a ficheros del
+scratchpad y se leen con `node`.
+
+- [ ] 0.1 [infra] Las respuestas del owner a Q1-Q6 están anotadas debajo de cada pregunta del `design.md`, en una línea
+  que empieza por «Respuesta del owner (AAAA-MM-DD):». Si Q1 = (c) o Q6 = (b) con otra condición, se ajusta antes de
+  seguir; si Q2, Q3 o Q4 no son las recomendadas, se ajustan D1, D9 o D6, la spec y estas tareas. Verificar: un
+  `node -e` que cuente las líneas «Respuesta del owner (20» en `design.md` da al menos `3` (Q1, Q4 y Q6, las
+  bloqueantes).
+- [ ] 0.2 [infra] Comprobar S1, S2, S5, S6, S7 y S9 en la documentación del proveedor `oracle/oci` **9.15.0** y de
+  Oracle, y anotar en cada supuesto «Comprobado (fuente: <URL>): …» o «Sin respuesta en la documentación: se comprueba
+  en la tarea N». Si S1 es falso, se detiene el change y se replantea D7. Verificar: un `node -e` encuentra «Comprobado»
+  o «Sin respuesta» en los seis.
+
+**Tramo 1: lo mínimo para crear el host.**
 
 ## 1. Código de Terraform (`infra/staging/terraform/`)
 
-- [ ] 1.1 [infra] `versions.tf` (`required_version` exacto con la última 1.x estable de hoy, `oracle/oci` exacto
-  `9.15.0`, `backend "local" {}` sin `path`) y `providers.tf` (`config_file_profile` y `region` por variable,
-  `disable_auto_retries = true`). Generar `.terraform.lock.hcl` con
-  `terraform providers lock -platform=windows_amd64 -platform=linux_amd64 -platform=linux_arm64`. Fichero de suma del
-  binario de Terraform para CI: `infra/staging/terraform/.terraform-version` (versión) y
-  `infra/staging/terraform/terraform.sha256` (las líneas `linux_amd64` del `SHA256SUMS` oficial de esa versión,
-  comprobado contra su firma de HashiCorp). Verificar: `terraform init -backend=false` y `terraform validate` salen 0;
-  un `node -e` sobre `.terraform.lock.hcl` encuentra `version = "9.15.0"` y al menos tres líneas `h1:`.
-- [ ] 1.2 [infra] `variables.tf` y `terraform.tfvars.example`: `tenancy_ocid`, `region`, `config_file_profile`,
-  `availability_domain_number` (1-3), `image_ocid`, `boot_volume_size_in_gbs` (50-100, por defecto 50),
-  `admin_ssh_public_key` y `deploy_ssh_public_key` (validan el prefijo `ssh-ed25519 ` y rechazan `PRIVATE KEY`),
-  `payg_budget_enabled` (por defecto `false`) y `budget_alert_email` (obligatorio solo si el anterior es `true`). El
-  ejemplo solo lleva marcadores con `<…>`. Primero `tests/variables.tftest.hcl` con `mock_provider "oci"`,
-  `command = plan` y `expect_failures`, con estos casos:
-  - `rejects_boot_volume_over_100`;
-  - `rejects_boot_volume_under_50`;
-  - `rejects_availability_domain_4`;
-  - `rejects_private_key_as_deploy_key`;
-  - `rejects_non_ed25519_admin_key`;
-  - `requires_alert_email_when_payg`.
+Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defecto para cada fuente de datos
+(dominios, región de origen, imágenes, VNIC, IP privada), de modo que `terraform test` no dependa de la cuenta.
 
-  Verificar: `terraform test -filter=tests/variables.tftest.hcl` en verde; **falsación:** quitar la validación de
-  `boot_volume_size_in_gbs`, ver `rejects_boot_volume_over_100` en rojo y restaurar.
-- [ ] 1.3 [infra] `network.tf` (D1): VCN, Internet Gateway, tabla de rutas `0.0.0.0/0` → IGW, lista de seguridad con
-  ingreso TCP 22/80/443 e ICMP tipo 3 y salida libre, `oci_core_default_security_list` sin reglas, subred pública que
-  usa **solo** esa lista y esa tabla. Primero `tests/network.tftest.hcl`:
-  - `security_list_opens_only_22_80_443`;
-  - `default_security_list_has_no_rules`;
-  - `subnet_uses_only_the_staging_security_list`.
+- [ ] 1.1 [infra] `versions.tf` (`required_version` exacto, `oracle/oci` exacto `9.15.0`, `backend "local" {}` sin
+  `path`), `providers.tf` (un solo bloque, sin `alias`, `config_file_profile` y `region` por variable,
+  `disable_auto_retries = true`), `.terraform-version` y `.terraform.lock.hcl` con
+  `terraform providers lock -platform=windows_amd64 -platform=linux_amd64 -platform=linux_arm64`. Verificar:
+  `terraform init -backend=false` y `validate` salen 0; un `node -e` sobre el lock encuentra `version = "9.15.0"` y al
+  menos tres líneas `h1:`.
+- [ ] 1.2 [infra] `variables.tf` y `terraform.tfvars.example` (`tenancy_ocid`, `region`, `config_file_profile`,
+  `availability_domain_number` 1-3, `fault_domain` opcional, `image_ocid`, `boot_volume_size_in_gbs` 50-100,
+  `admin_ssh_public_key` y `deploy_ssh_public_key` con prefijo `ssh-ed25519 ` y sin `PRIVATE KEY`,
+  `governance_enabled` y `payg_budget_enabled` en `false`, `budget_alert_email` obligatorio solo con pago por uso). El
+  ejemplo solo con marcadores `<…>`. Primero `tests/variables.tftest.hcl` con `expect_failures`:
+  `rejects_boot_volume_over_100`, `rejects_boot_volume_under_50`, `rejects_availability_domain_4`,
+  `rejects_private_key_as_deploy_key`, `rejects_non_ed25519_admin_key`, `requires_alert_email_when_payg`. Verificar:
+  `terraform test` en verde; **falsación:** quitar la validación del volumen, ver `rejects_boot_volume_over_100` en rojo
+  y restaurar.
+- [ ] 1.3 [infra] `network.tf` (D1): compartimento, VCN, IGW, tabla de rutas, lista de seguridad (TCP 22/80/443, ICMP
+  3, salida libre), lista por defecto sin reglas, subred que usa solo esas. Primero `tests/network.tftest.hcl`:
+  `security_list_opens_only_22_80_443`, `default_security_list_has_no_rules`,
+  `subnet_uses_only_the_staging_security_list`. Verificar: `terraform test` en verde; **falsación:** una regla TCP
+  8080 deja `security_list_opens_only_22_80_443` en rojo; restaurar.
+- [ ] 1.4 [infra] `compute.tf` (D1, D3, D8): instancia con forma, OCPU, memoria y `boot_volume_vpus_per_gb`
+  literales, `source_details` desde `var.image_ocid` con `is_preserve_boot_volume_enabled = false`,
+  `preserve_boot_volume = false`, `fault_domain` opcional, VNIC sin IP pública, `precondition` de región de origen,
+  `depends_on` sobre la cuota y `prevent_destroy`; IP `RESERVED` con `private_ip_id` y `prevent_destroy`. Primero
+  `tests/compute.tftest.hcl`: `instance_shape_is_a1_with_2_ocpu_and_12_gb`,
+  `boot_volume_is_never_preserved`, `public_ip_is_reserved_without_ephemeral`,
+  `image_comes_from_variable_not_from_data_source`, `rejects_region_other_than_home` (`expect_failures` sobre la
+  precondición). Verificar: `terraform test` en verde; **falsación:** `assign_public_ip = true` deja
+  `public_ip_is_reserved_without_ephemeral` en rojo; restaurar.
+- [ ] 1.5 [infra] `governance.tf` (D1, Q2): `oci_limits_quota` con `count` sobre `governance_enabled` (nombres según
+  S6) y presupuesto de 1 con alertas `ACTUAL` y `FORECAST` al 100 % con `count` sobre los dos interruptores. Primero
+  `tests/governance.tftest.hcl`: `no_governance_by_default`, `quota_without_budget_when_governance_only`,
+  `budget_with_actual_and_forecast_alerts_when_payg`, `quota_limits_a1_to_2_ocpu_and_12_gb`. Verificar:
+  `terraform test` en verde; **falsación:** quitar el `count` del presupuesto deja `no_governance_by_default` en rojo;
+  restaurar.
+- [ ] 1.6 [infra] `cloud-init.yaml.tftpl` (D4: `write_files` del script con `encoding: b64` y `filebase64`,
+  `/etc/linkvault/host-setup.env` con las claves públicas, `runcmd` que ejecuta el script; sin `power_state`) y
+  `outputs.tf` (`public_ip`, `instance_id`, `latest_ubuntu_image_id`). Caso nuevo en `tests/compute.tftest.hcl`:
+  `user_data_carries_script_in_base64_and_no_private_key`. Verificar: `terraform test` en verde; el `user_data`
+  renderizado, decodificado con `node` en el scratchpad, pasa `cloud-init schema -c <fichero>` en un contenedor
+  `ubuntu:24.04` desechable, y su tamaño queda por debajo de 30 KB.
+- [ ] 1.7 [infra] `.gitignore` (patrones de D6) y `terraform fmt -recursive`. Verificar: `fmt -check -recursive` sale
+  0; con `terraform.tfstate`, `terraform.tfvars`, `tfplan` e `imports.local.tf` vacíos creados en el directorio,
+  `git status --porcelain` no lista ninguno; se borran.
 
-  Verificar: `terraform test` en verde; **falsación:** añadir una regla TCP 8080, ver
-  `security_list_opens_only_22_80_443` en rojo y restaurar.
-- [ ] 1.4 [infra] `compute.tf` (D1, D3, D8): `data.oci_identity_availability_domains`, la instancia con forma, OCPU,
-  memoria y `boot_volume_vpus_per_gb` **literales**, `source_details` desde `var.image_ocid`, `preserve_boot_volume =
-  false`, `create_vnic_details { assign_public_ip = false }`, `metadata` (`ssh_authorized_keys` y `user_data`
-  renderizado) y `prevent_destroy`; las fuentes de VNIC e IP privada y `oci_core_public_ip` con `lifetime =
-  "RESERVED"`, `private_ip_id` y `prevent_destroy`. Primero `tests/compute.tftest.hcl`:
-  - `instance_shape_is_a1_with_2_ocpu_and_12_gb`;
-  - `boot_volume_uses_default_performance_and_is_not_preserved`;
-  - `public_ip_is_reserved_without_ephemeral`;
-  - `image_comes_from_variable_not_from_data_source`.
+## 2. Scripts, comprobación y README mínimo
 
-  Verificar: `terraform test` en verde; **falsación:** `assign_public_ip = true`, ver
-  `public_ip_is_reserved_without_ephemeral` en rojo y restaurar.
-- [ ] 1.5 [infra] `governance.tf` (D1, Q2): compartimento (sin `enable_delete`), `oci_limits_quota` con las sentencias
-  de la fase 1.3 del runbook de despliegue (nombres según S6), y presupuesto de 1 con alertas `ACTUAL` y `FORECAST` al
-  100 % con `count` sobre `payg_budget_enabled`. Primero `tests/governance.tftest.hcl`:
-  - `budget_absent_without_payg`;
-  - `budget_with_actual_and_forecast_alerts_when_payg`;
-  - `quota_limits_a1_to_2_ocpu_and_12_gb`.
+- [ ] 2.1 [infra] `host-setup.sh`, función `main` y pasos 1-6 de D4: `set -euo pipefail`, `DPkg::Lock::Timeout=600`,
+  UTC, actualización, `iptables` con las dos ramas (sin `dockerd`: `save`; con Docker: edición de `rules.v4` validada
+  con `iptables-restore --test` e `-I` en vivo), fallo si INPUT no tiene `REJECT`, Docker oficial, `fail2ban`,
+  `unattended-upgrades`. Verificar: `bash -n` sale 0; en un contenedor `ubuntu:24.04` desechable con `iptables`, la
+  función de cortafuegos aplicada a un `rules.v4` de ejemplo sin las reglas las añade antes del `REJECT`, aplicada dos
+  veces deja el fichero igual (`node` compara), y con un `rules.v4` sin `REJECT` sale ≠0 (`fails_without_reject`).
+- [ ] 2.2 [infra] `host-setup.sh`, pasos 7-11 de D4: `deploy`, `01-linkvault.conf` con `sshd -t` antes de reiniciar,
+  `/srv/linkvault-staging`, `linkvault-metadata-guard.service` y `.timer` (5 min, `After=docker.service
+  netfilter-persistent.service`), y la marca `LINKVAULT-HOST-SETUP-OK sha256=…` en `/dev/console` como última acción
+  de `main`. Verificar: `bash -n` sale 0; `systemd-analyze verify` de la unidad y del temporizador sale 0 en un
+  contenedor desechable; un `node -e` comprueba que la marca es la última línea de `main` y que no hay `reload` ni
+  `restart` de `netfilter-persistent`.
+- [ ] 2.3 [infra] `tf.sh` (D6): `check`, `plan` (siempre `-out`) y `apply` (solo de un plan que pasó `plan-check.mjs`);
+  `plan`/`apply` se niegan si la ruta del estado está dentro del repositorio o sin configurar, o si la versión de
+  `terraform` no es la de `.terraform-version`; sin reintentos. Casos: `refuses_state_inside_repo`,
+  `refuses_unconfigured_state`, `refuses_wrong_terraform_version`, `check_runs_fmt_validate_test`. Verificar: los
+  cuatro casos dan el código esperado (con un `terraform` falso en el `PATH` que registra los argumentos); `bash -n`
+  sale 0.
+- [ ] 2.4 [infra] `plan-check.mjs` (D9) con `--rebuild`, sin imprimir valores. Casos con planes JSON sintéticos en el
+  scratchpad: `rejects_delete`, `rejects_replace`, `rejects_source_details_change_without_rebuild`,
+  `allows_source_details_change_with_rebuild`, `rejects_resource_type_outside_allowlist`,
+  `rejects_provider_not_pinned`, `rejects_auto_retries_enabled`, `accepts_create_only_plan`. Verificar: los ocho casos
+  dan el código esperado y ninguna salida contiene un valor del plan (`node` busca los valores sintéticos en la
+  salida).
+- [ ] 2.5 [infra] `host-key.sh` (D5) con `--from-file` (por defecto) e `--instance` (opcional, CLI). Casos con
+  historiales sintéticos (claves generadas en el momento con `ssh-keygen`): `fails_without_setup_marker`,
+  `fails_with_setup_error`, `fails_with_two_ed25519_lines`, `fails_without_host_key_block`,
+  `prints_key_and_fingerprint_with_one_line`. Verificar: los cinco casos dan la salida y el código esperados; el script
+  no tiene bucles de espera ni reintentos (`node -e`).
+- [ ] 2.6 [infra] `check-host.sh --phase host|stack` (por defecto `stack`), parte de fuera: E9 y P1 con `curl
+  --connect-timeout 5` (código 7 = OK; 28 u otro = FALLO). Verificar desde **Windows (Git Bash)**: contra
+  `127.0.0.1` con nada escuchando en dos puertos libres, P1 da OK; contra una IP no enrutable de documentación
+  (`192.0.2.1`), FALLO por plazo; la fase `stack` produce las mismas filas que antes del cambio (`node` compara).
+- [ ] 2.7 [infra] `check-host.sh --phase host`, parte por SSH: H1, P2-P10 (P3 con `cloud-init status --format json`,
+  P6 textual, P10 con `--setup-sha`), H4 y H7, sin `sudo` ni escrituras; marca de regla de corte en E9, P1, P3, P6 y
+  P7. Verificar: `bash -n` sale 0; el script remoto ejecutado con `bash -s` en un contenedor `ubuntu:24.04`
+  desechable imprime todas sus claves `CLAVE=valor` sin errores de sintaxis.
+- [ ] 2.8 [infra] `infra/staging/terraform/README.md` mínimo: «Si algo sale raro» (primero: sin `destroy`, mirar la
+  consola, volver al runbook manual), requisitos, clave de API por sesión (crear, usar, borrar; `SecurityToken` como
+  opción; «los agentes no leen `~/.oci/**`»), `tf.sh check|plan|apply`, «Sin capacidad» (protocolo y cómo distinguir
+  `LimitExceeded`/`QuotaExceeded` y `409`), clave del host, `--phase host` y copia del estado. Verificar: un `node -e`
+  encuentra esos encabezados y la frase «no leen `~/.oci/**`».
+- [ ] 2.9 [infra] `docs/runbooks/oracle-cloud-a1.md`: apartado nuevo «Crear el servidor con Terraform» (camino
+  preferido) que remite al README; §2.4 y §4-10 **siguen vigentes** como camino alternativo, con una línea que lo dice.
+  `.claude/commands/lv/staging-check.md`: `--phase host`, `--setup-sha` y las reglas de corte de esa fase. Verificar:
+  un `node -e` encuentra el apartado nuevo, la línea de «camino alternativo» y `--phase host` en el comando, y no
+  encuentra «no soportado» en el runbook.
 
-  Verificar: `terraform test` en verde; **falsación:** quitar el `count` del presupuesto, ver
-  `budget_absent_without_payg` en rojo y restaurar.
-- [ ] 1.6 [infra] `host-setup.sh`, pasos 1-6 de D4 (UTC, actualización, `iptables` 80/443 antes del primer `REJECT` con
-  posición calculada y **un** `netfilter-persistent save`, Docker oficial, `fail2ban`, `unattended-upgrades`), con
-  `set -euo pipefail`, cada paso idempotente (comprueba antes de cambiar) y una línea de registro por paso. Verificar:
-  `bash -n infra/staging/terraform/host-setup.sh` sale 0; un `node -e` comprueba que la línea del `save` está antes de
-  la de `docker-ce` y de la de `fail2ban` y que hay exactamente un `netfilter-persistent save`.
-- [ ] 1.7 [infra] `host-setup.sh`, pasos 7-10 de D4: usuario `deploy`, `01-linkvault.conf` con `sshd -t` antes de
-  reiniciar `ssh`, `/srv/linkvault-staging` y la unidad `linkvault-metadata-guard.service` (`After=`, `Requires=`,
-  `PartOf=` y `WantedBy=docker.service`; `ExecStart` con `-C` antes de `-I`; sin `save`). Verificar: `bash -n` sale 0;
-  con la unidad extraída a un fichero del scratchpad, `systemd-analyze verify` sale 0 si está disponible (en Windows,
-  en un contenedor `ubuntu:24.04` desechable); un `node -e` encuentra las cuatro directivas de dependencia.
-- [ ] 1.8 [infra] `cloud-init.yaml.tftpl` (D4: `write_files` con `host-setup.sh`, `runcmd` que lo ejecuta,
-  `final_message` con `LINKVAULT-HOST-SETUP-DONE`, sin `power_state`) y `outputs.tf` (`public_ip`, `instance_id`,
-  `latest_ubuntu_image_id`). Caso nuevo en `tests/compute.tftest.hcl`: `user_data_has_marker_and_no_private_key`.
-  Verificar: `terraform test` en verde; el `user_data` renderizado (salida del test volcada al scratchpad, decodificada
-  con `node`) pasa `cloud-init schema -c <fichero>` en un contenedor `ubuntu:24.04` desechable con `cloud-init`
-  instalado.
-- [ ] 1.9 [infra] `.gitignore` (patrones de D6) y `terraform fmt -recursive`. Verificar: `terraform fmt -check
-  -recursive` sale 0; con un `terraform.tfstate`, un `terraform.tfvars`, un `tfplan` y un `imports.local.tf` vacíos
-  creados en `infra/staging/terraform/`, `git status --porcelain` no lista ninguno; se borran.
+## 3. En la nube (owner)
 
-## 2. Guardias del repositorio y CI
+- [ ] 3.1 [infra] Owner: clave de API de la sesión (consola con MFA), `~/.oci/config` con su perfil; clave de
+  despliegue con `ssh-keygen -t ed25519 -N ""` fuera del repositorio, su pública en `terraform.tfvars` y su huella en
+  `infra/README.md` («Usuario de despliegue»); directorio del estado fuera del repositorio (Q4); `terraform.tfvars`
+  desde el ejemplo. Abre el plazo de Q6. Verificar: `tf.sh check` sale 0; `tf.sh plan` sale 0 y su salida volcada al
+  scratchpad, leída con `node`, muestra que leyó los dominios de disponibilidad (fuente de datos sin error);
+  `git status --porcelain` no lista `terraform.tfvars`.
+- [ ] 3.2 [infra] Owner: primer `tf.sh plan` revisado (si Q5 = (b), antes los `import` locales del anexo). Verificar:
+  `plan-check.mjs` en verde; `terraform show -json` leído con `node`: solo `create`, ningún recurso de `governance.tf`,
+  y con Q5 = (b) ningún `create` de lo importado.
+- [ ] 3.3 [infra] Owner: sesión 1 de creación (45 minutos como máximo): `tf.sh apply` con el protocolo de D7, un
+  intento por orden, cada intento fallido anotado en la nota acumulada (hora, número de dominio, línea de error sin
+  OCID) y, tras cada fallo, *Block Storage → Boot Volumes* revisado sin huérfanos. Verificar: si hay instancia, lo que
+  pide 35b 5.2 (`uname -m`, `nproc`, `free -g`, IP con `lifetime: RESERVED` vista en la consola); si no, la nota con
+  los intentos y S4 anotado.
+- [ ] 3.4 [infra] Owner: sesión 2, solo si 3.3 no dio instancia, igual que 3.3 y en otra franja. Si tampoco da
+  instancia, **se aplica Q6**: vuelta al runbook manual, sin rehacer lo creado. Verificar: lo mismo que 3.3, y en su
+  caso la decisión de Q6 anotada en la nota acumulada.
+- [ ] 3.5 [infra] Owner: **antes del primer reinicio**, historial de consola copiado de la web a un fichero fuera del
+  repositorio y `host-key.sh --from-file`; la huella a `infra/README.md`; `known_hosts` temporal; `--phase host
+  --setup-sha <sha de host-setup.sh del commit>`; `sudo sshd -T` por SSH como `ubuntu`. Cumple 35b 5.6 y la parte de
+  host de 5.3-5.5. Verificar: lo que pide 35b 5.6 (positivo sale 0, con otra clave `Host key verification failed`);
+  `STAGING-CHECK: OK`; `sshd -T` volcado y leído con `node`: `passwordauthentication no`,
+  `kbdinteractiveauthentication no`, `permitrootlogin no`, `allowusers ubuntu deploy`.
+- [ ] 3.6 [infra] Owner, o un agente con su confirmación: reiniciar la instancia; `--phase host`; copiar
+  `host-setup.sh` con `scp -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<tmp>` y ejecutarlo con `sudo bash`;
+  `--phase host --setup-sha` otra vez. Verificar: las dos corridas en `STAGING-CHECK: OK`; `sudo iptables -S INPUT`
+  antes y después de la segunda ejecución, idéntico (`node`); `sudo cat /etc/iptables/rules.v4` sin `DOCKER` ni
+  `f2b-` (`node`).
+- [ ] 3.7 [infra] Owner, al final de **cada** sesión (3.1-3.6, 3.8, 6.x): copiar `staging.tfstate` y
+  `terraform.tfvars` junto a la copia de `.env.staging`; borrar la clave de API de la sesión en la consola y su
+  fichero. Verificar: `node` compara los `sha256` de los dos ficheros con sus copias: iguales; en la consola, *API
+  keys* no muestra ninguna clave activa (anotado en la nota de la sesión).
+- [ ] 3.8 [infra] Owner, al tomar la decisión de 35b 5.10: **antes** de pasar a pago por uso, comprobar que no queda
+  ninguna clave de API activa; después, con una clave de sesión nueva, `governance_enabled = true` (y
+  `payg_budget_enabled = true` si la decisión es sí), `tf.sh plan`/`apply` en el mismo momento de convertir la cuenta,
+  y 3.7. Verificar: lo que pide 35b 5.10; *Quota Policies* muestra la política; con pago por uso, dos reglas de alerta
+  (`ACTUAL` y `FORECAST`) en el presupuesto, vistas en la consola.
 
-- [ ] 2.1 [infra] `tools/repo-checks/src/staging-terraform.check.mjs`, puntos 1-4 de D9 (tipos permitidos, forma
-  literal, puertos de las listas de seguridad, `prevent_destroy` y `RESERVED`), con su target
-  `check-staging-terraform` y sus `inputs` uno a uno en `tools/repo-checks/project.json`, y en el `dependsOn` del
-  agregador. Verificar: `bash infra/ci/repo-checks.sh` sale 0 y el recuento sube en uno; **falsación**, cada una sobre
-  la rama y restaurada: `ocpus = 4` (caso `rejects_shape_change`), un `resource "oci_core_volume"`
-  (`rejects_resource_type_outside_allowlist`), una regla TCP 8080 (`rejects_extra_ingress_port`), quitar
-  `prevent_destroy` de la IP (`rejects_public_ip_without_prevent_destroy`): cada una deja `repo-checks.sh` en rojo
-  nombrando el fichero.
-- [ ] 2.2 [infra] Puntos 5-8 de D9 (proveedor exacto y sin reintentos, backend `local` sin `path`, orden de
-  `host-setup.sh`, `PRIVATE KEY`, OCID/IP en el ejemplo, ficheros prohibidos en `git ls-files` y patrones de
-  `.gitignore`). El mensaje de error nunca imprime el valor que encontró. Verificar: **falsación**, cada una restaurada:
-  quitar `disable_auto_retries` (`rejects_provider_auto_retries`), mover el `save` detrás de Docker
-  (`rejects_save_after_docker`), `ocid1.test` en el ejemplo (`rejects_ocid_in_tfvars_example`, sin imprimirlo) y
-  `git add -f` de un `terraform.tfstate` vacío (`rejects_tracked_state_file`, después `git rm --cached`).
-- [ ] 2.3 [infra] Job `terraform-static` en `.github/workflows/ci.yml` (si Q3 = (a)): sin `secrets`, `permissions:
-  contents: read`, descarga del zip oficial de la versión de `.terraform-version`, `sha256sum -c` contra
-  `terraform.sha256`, y `fmt -check -recursive`, `init -backend=false -lockfile=readonly`, `validate` y `test`.
-  Verificar: el job en verde en el PR; **falsación:** un commit temporal en la rama con un `.tf` mal indentado deja el
-  job en rojo en `fmt`, y se revierte con otro commit (sin force-push).
-- [ ] 2.4 [infra] `infra/staging/terraform/**` en el `paths-ignore` de `.github/workflows/cd-staging.yml`, con un
-  comentario que remite a D10. Verificar: un `node -e` con el parser YAML del repositorio encuentra la entrada en
-  `on.push.paths-ignore` y no encuentra `tools/**` sin sufijo `*.md`.
+**Tramo 2: con el host creado.**
 
-## 3. Comprobación de solo lectura y clave del host
+## 4. Guardia del repositorio y `paths-ignore`
 
-- [ ] 3.1 [infra] `infra/staging/check-host.sh --phase host|stack` (por defecto `stack`, el comportamiento de hoy):
-  la fase `host` ejecuta E9, P1, H1, P2-P9, H4 y H7 de D9, sin `sudo` ni escrituras. Verificar: `bash -n` sale 0;
-  `bash infra/staging/check-host.sh --ip 127.0.0.1 --phase host --skip-ports` sin `--ssh` termina en una línea
-  `STAGING-CHECK:` sin errores de sintaxis; el script remoto de la fase, ejecutado con `bash -s` en un contenedor
-  `ubuntu:24.04` desechable, imprime todas sus claves `CLAVE=valor` (con valores de fallo) sin errores; la fase
-  `stack` contra el mismo destino produce las mismas filas que antes del cambio (comparadas con `node`).
-- [ ] 3.2 [infra] `.claude/commands/lv/staging-check.md`: argumento `--phase host`, que se usa tras un `apply` o una
-  reconstrucción, y qué filas son regla de corte en esa fase (E9, P1, P6). Verificar: un `node -e` encuentra
-  `--phase host` y las tres filas.
-- [ ] 3.3 [infra] `infra/staging/host-key.sh` (D5) con un modo `--from-file <historial>` para probarlo sin la nube.
-  Primero los casos, con historiales de ejemplo **sintéticos** en el scratchpad (claves generadas con `ssh-keygen` en
-  el momento):
-  - `fails_without_setup_marker`;
-  - `fails_with_two_ed25519_lines`;
-  - `fails_without_host_key_block`;
-  - `prints_key_and_fingerprint_with_one_line`.
+- [ ] 4.1 [infra] `tools/repo-checks/src/staging-terraform.check.mjs`, puntos 1-2 de D9 (ficheros prohibidos en
+  `git ls-files` y `.gitignore`; `PRIVATE KEY`; OCID o IPv4 en el ejemplo, sin imprimir el valor), target
+  `check-staging-terraform` con **`cache: false`** y en el `dependsOn` del agregador. Verificar: `repo-checks.sh` sale
+  0 y el recuento sube en uno; **falsación, sin `--skip-nx-cache`:** `git add -f` de un `terraform.tfstate` vacío
+  (`rejects_tracked_state_file`) y `ocid1.test` en el ejemplo (`rejects_ocid_in_tfvars_example`) dejan `repo-checks.sh`
+  en rojo; restaurar con `git rm --cached` y deshaciendo la edición.
+- [ ] 4.2 [infra] Puntos 3-4 de D9 (forma literal; `module`, `count`/`for_each`/`dynamic` en la instancia, más de una
+  instancia, `alias`, más de un `provider`), comparando sin comentarios. Verificar: **falsación**, cada una restaurada:
+  `ocpus = 4` (`rejects_shape_change`), `ocpus = 4` con una línea comentada `# ocpus = 2`
+  encima (`ignores_comments`), `count = 1` en la instancia (`rejects_count_on_instance`), un segundo `provider "oci"` con
+  `alias` (`rejects_provider_alias`).
+- [ ] 4.3 [infra] Puntos 5-8 de D9 (orden dentro de `main`, `save` condicionado y único, sin `reload`/`restart`, marca
+  al final; `filebase64` y sin `%{`; sin `\r`; tamaño < 30 KB). Verificar: **falsación**, cada una restaurada: mover el
+  paso de `iptables` detrás de Docker (`rejects_firewall_after_docker`), `templatefile` sobre el script
+  (`rejects_templated_script`), un `\r` en `host-setup.sh` (`rejects_carriage_return`).
+- [ ] 4.4 [infra] `infra/staging/terraform/**` en el `paths-ignore` de `cd-staging.yml`, con un comentario que remite a
+  D10. Verificar: un `node -e` con el parser YAML del repositorio encuentra la entrada en `on.push.paths-ignore`.
 
-  Verificar: los cuatro casos dan la salida y el código esperados; `bash -n` sale 0; el script no contiene `sleep` en
-  bucle ni reintentos (`node -e`).
+## 5. Documentación
 
-## 4. Documentación
-
-- [ ] 4.1 [infra] `infra/staging/terraform/README.md`: requisitos (Terraform fijado, CLI `oci`, `~/.oci/config`),
-  `terraform.tfvars` desde el ejemplo, `init -backend-config`, `plan -out` + revisión + `apply <plan>`, la regla «un
-  plan con `destroy` o `replace` de compartimento, instancia o IP se detiene», el protocolo de capacidad de D7 (con
-  el `state rm` del caso `tainted`), `host-key.sh`, `--phase host`, la copia del estado, la recuperación por `import`
-  y la reconstrucción por los dos caminos de D8. Verificar: un `node -e` encuentra los encabezados «Requisitos»,
-  «Crear el host», «Sin capacidad», «Clave del host», «Comprobar», «Estado», «Reconstruir» y la frase de la regla.
-- [ ] 4.2 [infra] `infra/README.md`, «Destino de staging real»: cada apartado que pasa a código enlaza el README de
-  Terraform; «Redes de la pila y dirección de metadatos» fija la forma de 12.7 (la unidad); «Reconstrucción por
-  reemplazo del volumen de arranque» describe los dos caminos. Las marcas «Pendiente (tarea)» de 35b se conservan.
-  Verificar: un `node -e` encuentra `linkvault-metadata-guard`, el enlace a `infra/staging/terraform/README.md` y el
-  mismo número de «Pendiente (» que antes.
-- [ ] 4.3 [infra] `docs/runbooks/oracle-cloud-a1.md`: §2.4 y §4-10 remiten a «Crear el servidor con Terraform»
-  (nuevo, con la clave de API de OCI); el texto manual pasa al anexo «Camino manual (sin Terraform)», marcado como no
-  soportado; §6 en términos de `apply`; la lista de comprobación se ajusta. Verificar: un `node -e` encuentra el
-  apartado nuevo, el anexo y «un `apply` es un intento», y no encuentra el bloque `iptables -I INPUT` fuera del anexo.
-- [ ] 4.4 [infra] `docs/despliegue/RUNBOOK-DESPLIEGUE.md`: fase 1.3 (cuotas por Terraform si Q2 = (a)) y fase 2
-  (crear el host con Terraform, `host-key.sh` y `/lv:staging-check --phase host`). Verificar: un `node -e` encuentra
-  `--phase host` y el enlace al README de Terraform en la fase 2.
-- [ ] 4.5 [infra] `openspec/changes/staging-host/tasks.md`: una línea «Cómo se cumple (staging-host-iac): …» bajo
-  5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.10, 9.1, 9.2, 9.3 y 12.7, según la tabla de D11, sin tocar sus verificaciones.
-  Verificar: un `node -e` cuenta 11 líneas «Cómo se cumple (staging-host-iac)» y el `diff` de ese fichero no tiene
-  líneas eliminadas.
-- [ ] 4.6 [infra] `docs/adr/ADR-073.md` pasa a «Aceptado» con la fecha y la respuesta del owner, y se rellenan sus
-  supuestos comprobados (0.2). Verificar: un `node -e` encuentra «Aceptado» y la fecha en el encabezado de ADR-073 y la
-  línea que lo cita en ADR-051.
-
-## 5. En la nube (owner)
-
-- [ ] 5.1 [infra] Owner: clave de API de OCI (*My profile → API keys*), `~/.oci/config` con su perfil, directorio del
-  estado fuera del repositorio (Q4) y `terraform.tfvars` desde el ejemplo, fuera del índice. Verificar: `oci iam
-  availability-domain list` volcado a un fichero del scratchpad y leído con `node` da al menos 1 dominio; `git status
-  --porcelain` no lista `terraform.tfvars`.
-- [ ] 5.2 [infra] Owner: `terraform init -backend-config="path=<ruta de Q4>"` y el primer `terraform plan -out=tfplan`
-  (sin aplicar). Si Q5 = (b), antes van los `import` locales. Verificar: `terraform show -json tfplan` volcado al
-  scratchpad y leído con `node`: ninguna acción `delete` ni `replace`; los tipos ⊆ la lista de D1; ningún
-  `oci_budget_*` si `payg_budget_enabled = false`; con Q5 = (b), cero `create` de lo importado.
-- [ ] 5.3 [infra] Owner: `terraform apply tfplan` con el protocolo de D7 (un intento por orden; cada intento fallido
-  anotado con hora, número de dominio y la línea de error, sin OCID). Cumple 35b 5.2. Verificar: lo que pide 35b 5.2
-  (`uname -m`, `nproc`, `free -g`, IP con `lifetime: RESERVED`), y anotar S4 si hubo un intento fallido.
-- [ ] 5.4 [infra] Owner: `infra/staging/host-key.sh` **antes del primer reinicio**, la huella en `infra/README.md` y
-  la clave como `STAGING_SSH_HOST_KEY` cuando toque 35b 6.1. Cumple 35b 5.6. Verificar: lo que pide 35b 5.6
-  (`known_hosts` temporal, positivo sale 0 y con otra clave `Host key verification failed`).
-- [ ] 5.5 [infra] Owner, o un agente con su confirmación: `/lv:staging-check <ip> deploy --phase host`; reiniciar la
-  instancia; repetirlo; ejecutar `sudo bash host-setup.sh` por SSH una segunda vez. Cumple la parte de host de 35b
-  5.3-5.5. Verificar: las tres corridas terminan en `STAGING-CHECK: OK`; `sudo iptables -S INPUT` volcado antes y
-  después de la segunda ejecución del script es idéntico (comparado con `node`); `sudo cat /etc/iptables/rules.v4`
-  leído con `node` no contiene `DOCKER` ni `f2b-`.
-- [ ] 5.6 [infra] Owner: copiar el estado junto a la copia de `.env.staging` (D6). Verificar: `node` compara el
-  `sha256` del estado y de la copia: iguales.
-- [ ] 5.7 [infra] Owner, solo si pasa a pago por uso (35b 5.10) y Q2 = (a): `payg_budget_enabled = true`, `plan`
-  revisado y `apply` en el mismo momento de convertir la cuenta; copiar el estado otra vez. Verificar: lo que pide 35b
-  5.10 (`oci budgets budget list` con importe 1) y dos reglas de alerta, `ACTUAL` y `FORECAST`, en `oci budgets
-  alert-rule list` leído con `node`.
+- [ ] 5.1 [infra] README de Terraform completo: anexo de recuperación (`import` tras perder el estado, `state rm` de
+  una instancia `tainted`, cuotas o presupuesto hechos a mano) y «Reconstruir» (consola principal, Terraform opcional,
+  siempre `scp` + `sudo bash` + P10). Verificar: un `node -e` encuentra «Anexo», «import», «state rm» y «Reconstruir».
+- [ ] 5.2 [infra] `infra/README.md`, «Destino de staging real»: enlaces al README de Terraform, la forma de 12.7
+  (unidad + temporizador) y los dos caminos de reconstrucción; las marcas «Pendiente (tarea)» de 35b se conservan.
+  Verificar: un `node -e` encuentra `linkvault-metadata-guard.timer`, el enlace y el mismo número de «Pendiente (» que
+  antes.
+- [ ] 5.3 [infra] `docs/despliegue/RUNBOOK-DESPLIEGUE.md`: fase 1.3 (cuotas con `governance_enabled`) y fase 2
+  (Terraform, `host-key.sh`, `--phase host`). Verificar: un `node -e` encuentra `--phase host` y `governance_enabled`.
+- [ ] 5.4 [infra] Solo con 3.5 y 6.2 cerradas: `docs/runbooks/oracle-cloud-a1.md` §2.4 y §4-10 pasan al anexo «Camino
+  manual (sin Terraform)», marcado como no soportado; §6 en términos de `apply`; la lista de comprobación se ajusta.
+  Verificar: un `node -e` encuentra el anexo y «un `apply` es un intento», y no encuentra `iptables -I INPUT` fuera del
+  anexo.
+- [ ] 5.5 [infra] `openspec/changes/staging-host/tasks.md`: una línea «Cómo se cumple (staging-host-iac): …» bajo 5.2,
+  5.3, 5.4, 5.5, 5.6, 5.7, 5.10, 9.1, 9.2, 9.3 y 12.7, según D11, sin tocar sus verificaciones. Verificar: un `node -e`
+  cuenta 11 líneas y el `diff` no tiene líneas eliminadas.
+- [ ] 5.6 [infra] `docs/adr/ADR-073.md` a «Aceptado» con fecha y respuestas del owner, y los supuestos comprobados.
+  Verificar: un `node -e` encuentra «Aceptado» y la fecha en su encabezado.
 
 ## 6. Ensayo de reconstrucción (con 35b 9.1-9.3)
 
 Mismas condiciones que 35b 9.1: el commit y el `sha-<12>` desplegados anotados y **nada fusionado a `main`** hasta
-cerrar 35b 9.4.
+cerrar 35b 9.4. Cada sesión cierra con 3.7.
 
-- [ ] 6.1 [infra] Owner: con `image_ocid` apuntando a la última imagen (`terraform output -raw
-  latest_ubuntu_image_id`), `terraform plan -out=rebuild.tfplan` **sin aplicar**, para comprobar S2. Verificar:
-  `terraform show -json rebuild.tfplan` leído con `node`: la acción de `oci_core_instance.staging` es `["update"]`
-  (camino Terraform) o el `plan` falla por `prevent_destroy` (camino consola); anotar S2 con el resultado. Si la imagen
-  es la misma que la actual, se anota y se usa el camino de consola.
-- [ ] 6.2 [infra] Owner: reconstruir por el camino de 6.1 (`apply rebuild.tfplan`, o «Replace boot volume» y
-  `terraform apply -refresh-only`), después 5.4 y `--phase host`. Cumple 35b 9.1-9.3 hasta la clave del host.
-  Verificar: lo que pide 35b 9.1 (mismo OCID y forma, IP `RESERVED`) leído con `node`; `--phase host` en
-  `STAGING-CHECK: OK` con la clave nueva; `node` compara la clave nueva con la anterior: distintas; `terraform plan`
-  posterior sin cambios; anotar S3 (cloud-init se ejecutó entero: P3 en `OK`).
+- [ ] 6.1 [infra] Owner: «Replace boot volume» en la consola con la imagen Ubuntu 24.04 `aarch64` y «Preserve the boot
+  volume» desmarcada; `tf.sh` con `apply -refresh-only`; `host-key.sh --from-file` con el historial nuevo. Cumple 35b
+  9.1 y la clave de 9.3. Verificar: lo que pide 35b 9.1 (mismo OCID y forma, IP `RESERVED`); *Boot Volumes* sin
+  huérfanos; `node` compara la clave nueva con la anterior: distintas; `tf.sh plan` posterior sin cambios.
+- [ ] 6.2 [infra] Owner, o un agente con su confirmación: `known_hosts` temporal con la clave nueva, `scp` del
+  `host-setup.sh` actual y `sudo bash`, `--phase host --setup-sha`; actualizar `STAGING_SSH_HOST_KEY` y la huella de
+  `infra/README.md`. Cumple 35b 9.2 y el resto de 9.3. Verificar: `STAGING-CHECK: OK` con P3 en `OK` (anotar S3) y P10
+  en `OK`.
+- [ ] 6.3 [infra] Owner, una sola vez y con la pila aún desechable: camino opcional por Terraform. `image_ocid` a la
+  última imagen (si es la misma, se anota y se cierra la tarea), `tf.sh plan --rebuild`. Si la instancia sale como
+  `["update"]`, `tf.sh apply` y después 6.2; si `prevent_destroy` lo detiene, se anota S2 como falso. Verificar:
+  `terraform show -json` leído con `node` y S2 anotado; si se aplicó, lo mismo que 6.1 y 6.2.
 
 ## 7. Cierre
 
 - [ ] 7.1 [infra] Fila 47 de `docs/design-v0.2.md` §6 con el estado (aprobada, implementada, PR). Verificar:
-  `node node_modules/@fission-ai/openspec/bin/openspec.js validate staging-host-iac --strict --no-interactive` y
-  `bash infra/ci/repo-checks.sh` salen 0, y un `node -e` encuentra el número de PR en la fila 47.
+  `openspec validate staging-host-iac --strict --no-interactive` y `bash infra/ci/repo-checks.sh` salen 0, y un
+  `node -e` encuentra el número de PR en la fila 47.

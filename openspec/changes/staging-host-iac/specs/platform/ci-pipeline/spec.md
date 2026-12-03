@@ -36,7 +36,7 @@ leerse como el último de `main` con el estado `cd-staging/artifact`, no como el
 - **GIVEN** un merge a `main` que solo cambia ficheros de `infra/staging/terraform/`
 - **WHEN** GitHub evalúa los workflows del push
 - **THEN** NO SHALL existir ninguna corrida de `cd-staging` para ese commit
-- **AND** `ci.yml` SHALL seguir comprobando ese código
+- **AND** `ci.yml` SHALL seguir ejecutando `repo-checks`, que incluye el guardia de ese código
 
 #### Scenario: Cambio del guardia de Terraform
 
