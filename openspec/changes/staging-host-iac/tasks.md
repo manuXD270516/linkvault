@@ -48,7 +48,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `terraform init -backend=false` y `validate` salen 0; un `node -e` sobre el lock encuentra `version = "9.15.0"` y al
   menos tres líneas `h1:`.
   Estado (2026-12-03): hecha, con Terraform 1.17.2 (el que instaló el owner con winget; la 1.17.3 que vi en checkpoint el mismo día no estaba instalada, así que .terraform-version y required_version quedaron en 1.17.2: si el owner actualiza, se cambian los dos). versions.tf, providers.tf (un bloque, sin alias, disable_auto_retries = true, sin retries_config_file por S1; suma la variable oci_auth para la opción SecurityToken de D2/S7) y .terraform-version. terraform init -backend=false y validate salen 0; terraform providers lock con windows_amd64, linux_amd64 y linux_arm64 dio un .terraform.lock.hcl con version = "9.15.0" y 3 hashes h1:.
-- [ ] 1.2 [infra] `variables.tf` y `terraform.tfvars.example` (`tenancy_ocid`, `region`, `config_file_profile`,
+- [x] 1.2 [infra] `variables.tf` y `terraform.tfvars.example` (`tenancy_ocid`, `region`, `config_file_profile`,
   `availability_domain_number` 1-3, `fault_domain` opcional, `image_ocid`, `boot_volume_size_in_gbs` 50-100,
   `admin_ssh_public_key` y `deploy_ssh_public_key` con prefijo `ssh-ed25519 ` y sin `PRIVATE KEY`,
   `governance_enabled` y `payg_budget_enabled` en `false`, `budget_alert_email` obligatorio solo con pago por uso). El
@@ -57,7 +57,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `rejects_private_key_as_deploy_key`, `rejects_non_ed25519_admin_key`, `requires_alert_email_when_payg`. Verificar:
   `terraform test` en verde; **falsación:** quitar la validación del volumen, ver `rejects_boot_volume_over_100` en rojo
   y restaurar.
-  Estado (2026-12-03): código listo; falta verificar con Terraform (no instalado). Escritos variables.tf, terraform.tfvars.example (solo marcadores) y tests/variables.tftest.hcl con los seis casos pedidos más accepts_valid_variables, rejects_deploy_key_with_comment y accepts_alert_email_when_payg. Pendiente: terraform test en verde y la falsación (quitar la validación del volumen, ver rejects_boot_volume_over_100 en rojo, restaurar).
+  Estado (2026-12-03): hecha. variables.tf, terraform.tfvars.example (solo marcadores) y tests/variables.tftest.hcl: los seis casos pedidos más accepts_valid_variables, rejects_deploy_key_with_comment y accepts_alert_email_when_payg; terraform test en verde (23 casos entre los cuatro ficheros). Falsación: con la validación del volumen reducida a > 0, rejects_boot_volume_over_100 sale en rojo («Missing expected failure»); restaurada.
 - [ ] 1.3 [infra] `network.tf` (D1): compartimento, VCN, IGW, tabla de rutas, lista de seguridad (TCP 22/80/443, ICMP
   3, salida libre), lista por defecto sin reglas, subred que usa solo esas. Primero `tests/network.tftest.hcl`:
   `security_list_opens_only_22_80_443`, `default_security_list_has_no_rules`,
