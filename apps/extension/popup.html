@@ -69,6 +69,14 @@
         <p id="save-error" class="status status--error" role="alert" hidden></p>
       </section>
 
+      <section id="unavailable-view" class="panel hidden" role="alert">
+        <p data-i18n="backgroundUnavailable">
+          La extensión no responde. Reintenta en unos segundos; si sigue igual, reinicia el navegador
+          o guarda el enlace desde la web de LinkVault.
+        </p>
+        <button type="button" id="retry-btn" class="primary" data-i18n="retry">Reintentar</button>
+      </section>
+
       <p id="global-loading" class="status" hidden data-i18n="loading">Un momento…</p>
     </main>
     <script type="module" src="/src/popup/popup.ts"></script>

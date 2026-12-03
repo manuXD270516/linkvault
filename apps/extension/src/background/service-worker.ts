@@ -1,5 +1,6 @@
-import { ExtensionApi, ApiHttpError } from '../lib/api';
+import { ExtensionApi } from '../lib/api';
 import { getBrowser } from '../lib/browser-api';
+import { toMessageFailure } from '../lib/message-failure';
 import type { ExtensionMessage, ExtensionMessageResult } from '../lib/messaging';
 import { readSession } from '../lib/storage';
 
@@ -9,7 +10,7 @@ const api = new ExtensionApi();
 getBrowser().runtime.onMessage.addListener((message, _sender, sendResponse) => {
   void handleMessage(message)
     .then((result) => sendResponse(result))
-    .catch((error: unknown) => sendResponse(toFailure(error)));
+    .catch((error: unknown) => sendResponse(toMessageFailure(error)));
   return true;
 });
 
@@ -46,23 +47,4 @@ async function handleMessage(raw: unknown): Promise<ExtensionMessageResult> {
         error: { message: 'Unknown message' },
       };
   }
-}
-
-function toFailure(error: unknown): ExtensionMessageResult {
-  if (error instanceof ApiHttpError) {
-    return {
-      ok: false,
-      error: {
-        status: error.status,
-        code: error.code,
-        message: error.message,
-      },
-    };
-  }
-  return {
-    ok: false,
-    error: {
-      message: error instanceof Error ? error.message : 'Unknown error',
-    },
-  };
 }
