@@ -541,6 +541,8 @@ aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de s
 
   **Recomendación: (a).** **Si no se decide antes del 2026-12-07**, la corrida vence y queda solo (a) de hecho, pero
   sin anotar en 35b ni en `RUNBOOK-DESPLIEGUE.md` qué corrida es la de referencia para los plazos de 9.4 y 11.6.
+
+  Respuesta del owner (2026-12-03): «Q7 aprobada: usar cd-staging a mano sobre main». Q7 = (a); anotada en 35b 6.3 y en «Plazo que corre» por el PR #107.
 - **Q8 [no bloqueante, sugerencia al owner] ¿Una regla de denegación de `~/.oci/**`?** (debate N11) El change no
   edita ninguna configuración de permisos. Se sugiere al owner sumar, por su cuenta, una regla que deniegue la lectura
   de `~/.oci/**` en la configuración de permisos de Claude Code, como ya ocurre con `.env*`.
