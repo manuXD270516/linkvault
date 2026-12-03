@@ -23,7 +23,7 @@ scratchpad y se leen con `node`.
   Q4 no son las recomendadas, se ajustan D1, D9 o D6, la spec y estas tareas. Q8 es una sugerencia: su respuesta no
   cambia ninguna tarea. Verificar: un `node -e` que cuente las líneas «Respuesta del owner (20» en `design.md` da al
   menos `4` (Q1, Q4, Q6 y Q7, las bloqueantes).
-- [ ] 0.2 [infra] Comprobar S1, S2, S5, S6, S7 y S9 en la documentación del proveedor `oracle/oci` **9.15.0** y de
+- [x] 0.2 [infra] Comprobar S1, S2, S5, S6, S7 y S9 en la documentación del proveedor `oracle/oci` **9.15.0** y de
   Oracle, y anotar en cada supuesto «Comprobado (fuente: <URL>): …» o «Sin respuesta en la documentación: se comprueba
   en la tarea N». Si S1 es falso, se detiene el change y se replantea D7. Verificar: un `node -e` encuentra «Comprobado»
   o «Sin respuesta» en los seis.

@@ -441,15 +441,59 @@ Se comprueban en la documentación del proveedor 9.15.0 (tarea 0.2) o en el prim
 aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de seguir.
 
 - **S1** `disable_auto_retries = true` desactiva los reintentos del proveedor ante `500`/`429` (D2, D7).
+  - Comprobado (fuente: https://docs.oracle.com/iaas/Content/dev/terraform/troubleshooting.htm#automaticretries y
+    https://github.com/oracle/terraform-provider-oci/blob/v9.15.0/internal/provider/provider.go,
+    `internal/tfresource/retry.go` del mismo tag): la documentación dice que por defecto se reintentan errores como
+    409, 429 y 500 hasta 2 o 10 minutos (máximo 9 reintentos) y que `retry_duration_seconds` se ignora con
+    `disable_auto_retries = true`; en el código de 9.15.0 esa opción pone `ShortRetryTime` y `LongRetryTime` a 0, que
+    son las duraciones por defecto de 429, 500 y los errores de red. Matices: (1) «Out of host capacity» llega como
+    `500` (el código lo busca dentro de `case 500`), pero **9.15.0 ya no lo reintenta ni con los reintentos
+    encendidos** (`retry.go` devuelve 0 si el mensaje contiene «Out of host capacity»), así que la justificación de D2
+    («el proveedor reintenta… los 500, que es como responde Out of host capacity») es inexacta y la decisión sigue
+    siendo válida para los demás `500`/`429`; (2) `retries_config_file` tiene prioridad sobre `disable_auto_retries`
+    y no debe declararse; (3) los reintentos por consistencia eventual (`isRetriableByEc`) no dependen de esta opción.
 - **S2** Cambiar `source_details.source_id` es una actualización en el lugar (D8, camino opcional).
+  - Comprobado (fuente: https://github.com/oracle/terraform-provider-oci/blob/v9.15.0/website/docs/r/core_instance.html.markdown
+    y `internal/service/core/core_instance_resource.go` del mismo tag): `source_details.source_id` es «(Updatable)»,
+    sin `ForceNew` en el esquema, y la actualización la maneja el `Update` del recurso; la documentación aclara que
+    solo se admite para imágenes Linux («Updates are supported only for linux Images»), que es el caso de D3. El
+    ensayo real sigue siendo la tarea 6.3.
 - **S3** Tras reemplazar el volumen de arranque, cloud-init ejecuta `user_data` completo (D8). Ensayo, tarea 6.2.
 - **S4** Qué deja en el estado un `apply` que falla por capacidad: nada, o una instancia `tainted` (D7).
 - **S5** Si cambiar `metadata.user_data` es una actualización en el lugar o fuerza reemplazo (D8).
+  - Comprobado (fuente: https://github.com/oracle/terraform-provider-oci/blob/v9.15.0/internal/service/core/core_instance_resource.go
+    y https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/updatinginstancemetada.htm): **fuerza reemplazo**. El
+    recurso tiene un `CustomizeDiff` con `ForceNewIfChange("metadata", …)` que reemplaza la instancia si cambian
+    `user_data` o `ssh_authorized_keys`, aunque la documentación del recurso marque `metadata` como «(Updatable)»; y
+    Oracle dice que esas dos claves solo se fijan al lanzar y no se pueden actualizar. Rige la rama de D8:
+    `ignore_changes = [metadata["user_data"]]` (y `metadata["ssh_authorized_keys"]` si la instancia la usa).
 - **S6** Los nombres exactos de las cuotas (`standard-a1-core-count`, `standard-a1-memory-count`,
   `total-storage-gb`) en la región de origen (D1).
+  - Comprobado (fuente: https://docs.oracle.com/iaas/Content/Quotas/Concepts/resourcequotas_topic-Compute_Quotas.htm,
+    https://docs.oracle.com/en-us/iaas/Content/Quotas/Concepts/resourcequotas_topic-Block_Volume_Quotas.htm y
+    https://docs.oracle.com/iaas/Content/Quotas/Concepts/quota_policy_syntax.htm): los tres nombres existen, en las
+    familias `compute-core` (`standard-a1-core-count`), `compute-memory` (`standard-a1-memory-count`) y
+    `block-storage` (`total-storage-gb`); la documentación no los distingue por región. Matiz: los tres tienen
+    **alcance de dominio de disponibilidad**, y Oracle dice que una cuota de ese alcance sin `where request.ad` se
+    asigna **a cada dominio**: «to 2» sin condición permite 2 OCPU por dominio, no 2 en total. Impacto: D1 y el caso
+    `quota_limits_a1_to_2_ocpu_and_12_gb` de la tarea 1.5 tienen que fijar el dominio (`where request.ad = …`) y
+    poner a cero los otros, o aceptar el límite por dominio.
 - **S7** `auth = "SecurityToken"` con `oci session authenticate` funciona con 9.15.0 sin otra configuración (D2).
+  - Comprobado (fuente: https://docs.oracle.com/en-us/iaas/Content/API/SDKDocs/terraformproviderconfiguration.htm y
+    https://github.com/oracle/terraform-provider-oci/blob/v9.15.0/internal/provider/provider.go): con `auth =
+    "SecurityToken"` el proveedor exige `config_file_profile` y `region` en el bloque `provider` (que D2 y la tarea
+    1.1 ya pasan por variable) y lee el perfil de `~/.oci/config`, donde lo deja `oci session authenticate`; nada
+    más. El token dura una hora: una sesión más larga necesita `oci session refresh`.
 - **S8** Crear un compartimento o una VCN con un nombre ya usado devuelve `409` y no crea un duplicado (D7, Q5).
 - **S9** El límite de tamaño de `user_data` de Oracle (32 KB) y si se mide antes o después del base64 (D4).
+  - Comprobado (fuente: https://docs.oracle.com/en-us/iaas/tools/python/2.96.1/api/core/models/oci.core.models.LaunchInstanceDetails.html
+    y https://github.com/oracle/terraform-provider-oci/blob/v9.15.0/website/docs/r/core_instance.html.markdown): el
+    límite es de **32 000 bytes** (no 32 768) para el tamaño **conjunto** de `metadata` y `extendedMetadata`, no solo
+    de `user_data`; y `user_data` va dentro de `metadata` ya codificado en base64, así que lo que cuenta es el valor
+    **después** del base64, sumado a `ssh_authorized_keys` y a las demás claves. La documentación no lo dice con
+    esas palabras; el primer `apply` (tarea 3.3) lo confirma. Impacto: el umbral de la tarea 1.6 («decodificado… por
+    debajo de 30 KB») y el guardia de D9 tienen que medir el `metadata` codificado completo contra 32 000 bytes (el
+    texto sin codificar admite unos 23 KB menos las claves públicas).
 - **S10** La imagen Ubuntu 24.04 `aarch64` de Oracle trae `netfilter-persistent` y un `REJECT` en INPUT (D4).
 - **S11** Docker no vacía `DOCKER-USER` al reiniciarse; el temporizador cubre el caso de que sí (D4).
 - **S12** Tras «Replace boot volume» en la consola, un plan `--refresh-only` registra el nuevo `source_id` y tamaño
