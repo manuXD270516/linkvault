@@ -91,6 +91,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
 - [ ] 1.7 [infra] `.gitignore` (patrones de D6) y `terraform fmt -recursive`. Verificar: `fmt -check -recursive` sale
   0; con `terraform.tfstate`, `terraform.tfvars`, `tfplan` e `imports.local.tf` vacíos creados en el directorio,
   `git status --porcelain` no lista ninguno; se borran.
+  Estado (2026-12-03): código listo; verificado en parte; falta verificar con Terraform (no instalado) el fmt -check -recursive. .gitignore en infra/staging/terraform/ con los patrones de D6. Verificado: con terraform.tfstate, terraform.tfstate.backup, terraform.tfvars, tfplan, staging.tfplan, imports.local.tf y .terraform/ vacíos creados en el directorio, git status --porcelain --untracked-files=all no lista ninguno (y terraform.tfvars.example sí aparece); falsado quitando el patrón *.tfstate (aparece el fichero) y restaurado; los ficheros de prueba se borraron.
 
 ## 2. Scripts, comprobación y README mínimo
 

@@ -1,0 +1,16 @@
+# Terraform (design D6). El estado, los planes y las variables con valores NO entran nunca al repositorio.
+# `.terraform.lock.hcl` y `terraform.tfvars.example` sí se versionan.
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+*.tfplan
+*.tfplan.*
+tfplan
+crash*.log
+*.local.tf
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
