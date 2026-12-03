@@ -199,6 +199,11 @@ export const API_ERROR_COPY = {
     copy: 'local',
     files: ['features/discovery/discovery.page.ts'],
   },
+  weekly_plan_action_not_found: {
+    copy: 'unreachable',
+    reason:
+      'la acción ya no aplica: core/applications/weekly-plan.store.ts vuelve a pedir el plan sin mostrar texto (ADR-068)',
+  },
   internal_error: {
     copy: 'fallback',
     reason:
