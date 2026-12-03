@@ -1,5 +1,5 @@
 import {
-  getSession,
+  fetchSessionResult,
   listGroups,
   login,
   logout,
@@ -7,12 +7,21 @@ import {
 } from '../lib/bridge';
 import { getBrowser } from '../lib/browser-api';
 import { t } from '../lib/i18n';
+import {
+  createBootLoader,
+  mapActionError,
+  resolveBootState,
+  type ActionMessageKey,
+  type BootState,
+} from '../lib/popup-state';
 import { mapSaveOutcome } from '../lib/save-link';
-import type { ExtensionSession } from '../lib/storage';
 import type { GroupListItem } from '../lib/api';
 
 const loginView = mustEl('login-view');
 const saveView = mustEl('save-view');
+const unavailableView = mustEl('unavailable-view');
+const retryBtn = mustEl<HTMLButtonElement>('retry-btn');
+const loginSubmit = mustEl<HTMLButtonElement>('login-submit');
 const logoutBtn = mustEl<HTMLButtonElement>('logout-btn');
 const loginForm = mustEl<HTMLFormElement>('login-form');
 const loginError = mustEl('login-error');
@@ -26,16 +35,34 @@ const loadingEl = mustEl('global-loading');
 
 let activeTabUrl: string | null = null;
 
-void bootstrap();
+/** Una sola secuencia de `GET_SESSION` para el arranque y para «Reintentar». */
+const loadBoot = createBootLoader(fetchSessionResult);
+
+fire(bootstrap);
 
 async function bootstrap(): Promise<void> {
-  applyI18n();
   setLoading(true);
   try {
-    const session = await getSession();
-    await showForSession(session);
+    applyI18n();
+    await showBootState(await loadBoot());
+  } catch {
+    // Sin `t()`: si la API WebExtension falla, se muestra el texto ES por defecto del HTML.
+    await showBootState({ kind: 'unavailable' });
   } finally {
     setLoading(false);
+  }
+}
+
+async function onRetry(): Promise<void> {
+  retryBtn.disabled = true;
+  setLoading(true);
+  try {
+    await showBootState(await loadBoot());
+  } catch {
+    await showBootState({ kind: 'unavailable' });
+  } finally {
+    setLoading(false);
+    retryBtn.disabled = false;
   }
 }
 
@@ -54,22 +81,24 @@ function applyI18n(): void {
   document.documentElement.lang = uiLang.startsWith('en') ? 'en' : 'es';
 }
 
-async function showForSession(session: ExtensionSession | null): Promise<void> {
-  if (session === null) {
-    loginView.classList.remove('hidden');
-    saveView.classList.add('hidden');
-    logoutBtn.classList.add('hidden');
-    return;
+/** Muestra exactamente una de las tres vistas. */
+async function showBootState(state: BootState): Promise<void> {
+  loginView.classList.toggle('hidden', state.kind !== 'signed_out');
+  saveView.classList.toggle('hidden', state.kind !== 'session');
+  unavailableView.classList.toggle('hidden', state.kind !== 'unavailable');
+  logoutBtn.classList.toggle('hidden', state.kind !== 'session');
+  if (state.kind === 'session') {
+    await prepareSaveView();
   }
-  loginView.classList.add('hidden');
-  saveView.classList.remove('hidden');
-  logoutBtn.classList.remove('hidden');
-  await prepareSaveView();
 }
 
 async function prepareSaveView(): Promise<void> {
   clearStatus();
-  activeTabUrl = await readActiveTabHttpUrl();
+  try {
+    activeTabUrl = await readActiveTabHttpUrl();
+  } catch {
+    activeTabUrl = null;
+  }
   if (activeTabUrl === null) {
     tabUrlEl.textContent = '';
     noUrlEl.hidden = false;
@@ -79,7 +108,8 @@ async function prepareSaveView(): Promise<void> {
     noUrlEl.hidden = true;
     saveBtn.disabled = false;
   }
-  await fillGroups();
+  // Sin `await`: el indicador de carga no espera a la lista de grupos.
+  fillGroups().catch(() => undefined);
 }
 
 async function fillGroups(): Promise<void> {
@@ -119,43 +149,75 @@ async function readActiveTabHttpUrl(): Promise<string | null> {
 
 loginForm.addEventListener('submit', (event) => {
   event.preventDefault();
-  void onLogin();
+  fire(onLogin);
 });
 
 logoutBtn.addEventListener('click', () => {
-  void onLogout();
+  fire(onLogout);
 });
 
 saveBtn.addEventListener('click', () => {
-  void onSave();
+  fire(onSave);
 });
+
+retryBtn.addEventListener('click', () => {
+  fire(onRetry);
+});
+
+/** Lanza un handler sin dejar una promesa sin manejar. */
+function fire(handler: () => Promise<void>): void {
+  handler().catch(() => undefined);
+}
+
+function showError(el: HTMLElement, key: ActionMessageKey): void {
+  el.textContent = t(key);
+  el.hidden = false;
+}
 
 async function onLogin(): Promise<void> {
   clearStatus();
-  loginError.hidden = true;
   const email = mustEl<HTMLInputElement>('email').value.trim();
   const password = mustEl<HTMLInputElement>('password').value;
   setLoading(true);
   saveBtn.disabled = true;
+  loginSubmit.disabled = true;
   try {
     const result = await login(email, password);
     if (!result.ok) {
-      loginError.textContent = t('loginError');
-      loginError.hidden = false;
+      const outcome = mapActionError('login', result.error);
+      if (outcome.messageKey !== null) {
+        showError(loginError, outcome.messageKey);
+      }
       return;
     }
-    await showForSession(result.data as ExtensionSession);
+    await showBootState(resolveBootState(result));
+  } catch {
+    showError(loginError, 'backgroundUnavailable');
   } finally {
     setLoading(false);
+    loginSubmit.disabled = false;
+    saveBtn.disabled = activeTabUrl === null;
   }
 }
 
 async function onLogout(): Promise<void> {
+  clearStatus();
   setLoading(true);
   try {
-    await logout();
+    const result = await logout();
+    if (!result.ok) {
+      const outcome = mapActionError('logout', result.error);
+      if (outcome.view === 'save') {
+        if (outcome.messageKey !== null) {
+          showError(saveError, outcome.messageKey);
+        }
+        return;
+      }
+    }
     mustEl<HTMLInputElement>('password').value = '';
-    await showForSession(null);
+    await showBootState({ kind: 'signed_out' });
+  } catch {
+    showError(saveError, 'logoutError');
   } finally {
     setLoading(false);
   }
@@ -186,12 +248,15 @@ async function onSave(): Promise<void> {
     saveStatus.textContent = parts.join(' ');
     saveStatus.hidden = false;
   } catch (error: unknown) {
-    const status = (error as { status?: number }).status;
-    saveError.textContent =
-      status === 401 ? t('sessionExpired') : t('saveError');
-    saveError.hidden = false;
-    if (status === 401) {
-      await showForSession(null);
+    const failure = error as { status?: number; code?: string };
+    const outcome = mapActionError('save', failure);
+    if (outcome.view === 'login') {
+      await showBootState({ kind: 'signed_out' });
+      if (outcome.messageKey !== null) {
+        showError(loginError, outcome.messageKey);
+      }
+    } else if (outcome.messageKey !== null) {
+      showError(saveError, outcome.messageKey);
     }
   } finally {
     setLoading(false);
