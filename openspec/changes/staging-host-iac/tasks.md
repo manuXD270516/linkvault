@@ -3,8 +3,8 @@
 Cada tarea cabe en menos de una hora y dice qué se ejecuta para darla por cerrada. Los **guardias** (el check de
 `repo-checks`, los tests de plan, `plan-check.mjs`, los casos de los scripts) llevan su **falsación**: se rompe a
 propósito lo que vigilan, se ve el rojo y se restaura. La documentación se verifica con un `node -e` de un solo uso que
-busca encabezados o frases concretas. Para contar se usa `node`, no `grep -c`. Decisiones D1-D12, supuestos S1-S11,
-riesgos R1-R12 y preguntas Q1-Q8 en `design.md`; el debate, en sus secciones «Debate ronda 1» y «Debate ronda 2».
+busca encabezados o frases concretas. Para contar se usa `node`, no `grep -c`. Decisiones D1-D12, supuestos S1-S12,
+riesgos R1-R12 y preguntas Q1-Q8 en `design.md`; el debate, en sus secciones «Debate ronda 1», «Debate ronda 2» y «Debate ronda 3».
 
 **Dos tramos (D11).** **Tramo 1** (grupos 1-3): lo mínimo para crear el host, y su creación. **Tramo 2** (grupos 4-7):
 con el host ya creado, el guardia del repositorio, la documentación completa, la reconstrucción y el cierre. El tramo 2
@@ -27,10 +27,11 @@ scratchpad y se leen con `node`.
   Oracle, y anotar en cada supuesto «Comprobado (fuente: <URL>): …» o «Sin respuesta en la documentación: se comprueba
   en la tarea N». Si S1 es falso, se detiene el change y se replantea D7. Verificar: un `node -e` encuentra «Comprobado»
   o «Sin respuesta» en los seis.
-- [ ] 0.3 [infra] **Antes del 2026-12-07** (Q7): la respuesta a Q7 queda escrita como una línea «Primer despliegue
-  (staging-host-iac Q7, AAAA-MM-DD): …» bajo la tarea 6.3 de `openspec/changes/staging-host/tasks.md` y en la tabla
-  «Plazo que corre» de `docs/despliegue/RUNBOOK-DESPLIEGUE.md`, con la corrida de referencia para los 30 días de 9.4
-  y 11.6. Verificar: un `node -e` encuentra la línea en los dos ficheros y que la fecha es anterior o igual a
+- [ ] 0.3 [infra] Comprobación, no escritura (PO-19): la respuesta del owner a Q7, que se le pregunta aparte de la
+  aprobación del change y que anota la sesión principal antes del 2026-12-07, ya figura como una línea «Primer
+  despliegue (staging-host-iac Q7, AAAA-MM-DD): …» bajo la tarea 6.3 de `openspec/changes/staging-host/tasks.md` y en
+  la tabla «Plazo que corre» de `docs/despliegue/RUNBOOK-DESPLIEGUE.md`, con la corrida de referencia para los 30 días
+  de 9.4 y 11.6. Si falta, se detiene el change y se avisa; no se anota desde esta tarea. Verificar: un `node -e` encuentra la línea en los dos ficheros y que la fecha es anterior o igual a
   2026-12-07.
 
 **Tramo 1: lo mínimo para crear el host.**
@@ -87,7 +88,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
 
 ## 2. Scripts, comprobación y README mínimo
 
-- [ ] 2.1 [infra] `host-setup.sh`, función `main` y pasos 1-6 de D4: `set -euo pipefail`, `DPkg::Lock::Timeout=600`,
+- [ ] 2.1 [infra] `host-setup.sh`, función `main` y pasos 1-6 de D4: `set -Eeuo pipefail`, `STEP` asignado antes de cada paso (C4), `DPkg::Lock::Timeout=600`,
   lectura de `host-setup.env` línea a línea sin `source` (N8), UTC, actualización, `iptables` con las dos ramas (sin
   cadenas `DOCKER*` ni `f2b-*` en `iptables-save`: `save`; con ellas: edición de `rules.v4` validada con
   `iptables-restore --test` e `-I` en vivo; N9), fallo si INPUT no tiene `REJECT`, Docker oficial, `fail2ban`,
@@ -105,8 +106,9 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `LINKVAULT-HOST-SETUP-OK sha256=…` como última acción de `main`. Verificar: `bash -n` sale 0; `systemd-analyze
   verify` de las dos unidades y del temporizador sale 0 en un contenedor desechable, y el temporizador apunta a la de
   `-recheck` (`node`); con `/dev/console` redirigido a un fichero, ejecutado desde otra ruta el script deja una copia
-  idéntica en la ruta fija (`installs_itself`), y con un paso forzado a fallar escribe la marca `FAILED step=<n>` y
-  no la `OK` (`writes_failed_marker_on_error`); un `node -e` comprueba que no hay `reload` ni `restart` de
+  idéntica en la ruta fija (`installs_itself`), y, **ejecutado de verdad en un contenedor `ubuntu:24.04`
+  desechable** con un paso que falla a propósito (por ejemplo, el de `sshd` con un fichero inválido), deja
+  `LINKVAULT-HOST-SETUP-FAILED step=<n>` con el número de ese paso y no la `OK` (`writes_failed_marker_on_error`, C4); un `node -e` comprueba que no hay `reload` ni `restart` de
   `netfilter-persistent`.
 - [ ] 2.3 [infra] `tf.sh` (D6): `check`, `plan` (corre `check` antes y se niega si falla; siempre `-out`),
   `plan --refresh-only` y `apply` (solo de un plan que pasó `plan-check.mjs`); `plan`/`apply` se niegan si la ruta
@@ -120,9 +122,11 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   planes JSON sintéticos en el scratchpad: `rejects_delete`, `rejects_replace`,
   `rejects_source_details_change_without_rebuild`, `allows_source_details_change_with_rebuild`,
   `rejects_resource_type_outside_allowlist`, `rejects_shape_change` (`ocpus` 4 en el valor planificado),
-  `rejects_second_instance`, `allows_delete_of_governance_resource_with_flag`,
+  `rejects_second_instance`, `rejects_auto_retries_enabled` (C1),
+  `accepts_refresh_only_with_source_drift` (plan `--refresh-only` con deriva de `source_details` y sin acciones; C2),
+  `allows_delete_of_governance_resource_with_flag`,
   `rejects_allow_delete_outside_governance` (`--allow-delete oci_core_instance.staging`),
-  `accepts_create_only_plan`. Verificar: los diez casos dan el código esperado y ninguna salida contiene un valor del
+  `accepts_create_only_plan`. Verificar: los doce casos dan el código esperado y ninguna salida contiene un valor del
   plan (`node` busca los valores sintéticos en la salida).
 - [ ] 2.5 [infra] `host-key.sh` (D5) con `--from-file` (por defecto) e `--instance` (opcional, CLI). Casos con
   historiales sintéticos (claves generadas en el momento con `ssh-keygen`): `fails_without_setup_marker`,
@@ -130,12 +134,13 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   posterior fallida pesa más que una marca de éxito anterior), `fails_with_two_ed25519_lines`, `fails_without_host_key_block`,
   `prints_key_and_fingerprint_with_one_line`. Verificar: los seis casos dan la salida y el código esperados; el script
   no tiene bucles de espera ni reintentos (`node -e`).
-- [ ] 2.6 [infra] `check-host.sh --phase host|stack` (por defecto `stack`), parte de fuera: E9 y P1 con `curl
-  --connect-timeout 5` (OK solo con código 7 y un mensaje que contiene «refused»; N4). Verificar desde **Windows (Git
-  Bash)**: contra `127.0.0.1` con nada escuchando en dos puertos libres, P1 da OK; contra `192.0.2.1`, FALLO por plazo.
-  En un contenedor Linux desechable con `iptables -A INPUT -p tcp --dport 80 -j REJECT --reject-with
-  icmp-host-prohibited` y P1 ejecutada desde otro contenedor de la misma red: FALLO (`p1_fails_on_icmp_reject`). Si
-  en Windows curl no distingue ese caso del rechazo, P1 pasa a `INFO` en esa plataforma y se anota. La fase `stack`
+- [ ] 2.6 [infra] `check-host.sh --phase host|stack` (por defecto `stack`), parte de fuera: E9 y P1 clasificada por el
+  error del sistema con `timeout 6 bash -c 'exec 3<>/dev/tcp/<ip>/<p>' 2>&1` («Connection refused» = OK; «No route to
+  host» o plazo = FALLO), `nc -vz -w5` como alternativa y `curl` solo como respaldo (C3). Verificar los tres casos
+  —rechazo (`p1_ok_on_refused`), `REJECT --reject-with icmp-host-prohibited` (`p1_fails_on_icmp_reject`) y plazo
+  agotado (`p1_fails_on_timeout`)— **desde Windows (Git Bash) y desde un contenedor Linux**, contra un contenedor
+  desechable con nada escuchando en 80, con esa regla `REJECT` en 80, y contra `192.0.2.1`. Si en alguna plataforma no
+  se distingue el `REJECT` del rechazo, P1 pasa a `INFO` en esa plataforma y se anota. La fase `stack`
   produce las mismas filas que antes del cambio (`node` compara).
 - [ ] 2.7 [infra] `check-host.sh --phase host`, parte por SSH: H1, P2-P10 (P3 con `cloud-init status --format json`,
   P6 textual, P7 con las dos unidades y el temporizador de N5, P10 con `--setup-sha` o, sin él, el sha del
@@ -254,11 +259,13 @@ Mismas condiciones que 35b 9.1: el commit y el `sha-<12>` desplegados anotados y
 cerrar 35b 9.4. Cada sesión cierra con 3.7.
 
 - [ ] 6.1 [infra] Owner: «Replace boot volume» en la consola con la imagen Ubuntu 24.04 `aarch64` y «Preserve the boot
-  volume» desmarcada; el OCID de la imagen y el tamaño de disco elegidos pasan a `terraform.tfvars`; `tf.sh plan
-  --refresh-only` y `tf.sh apply` de ese plan (N2; **nunca `--rebuild`** aquí); `host-key.sh --from-file` con el
+  volume» desmarcada; **primero** `tf.sh plan --refresh-only` y `tf.sh apply` de ese plan; **después** copiar a
+  `terraform.tfvars` el `source_id` y el tamaño del volumen que quedaron en el estado, leídos con `node` de
+  `terraform show -json` (C2; **nunca `--rebuild`** aquí); `host-key.sh --from-file` con el
   historial nuevo. Cumple 35b
   9.1 y la clave de 9.3. Verificar: lo que pide 35b 9.1 (mismo OCID y forma, IP `RESERVED`); *Boot Volumes* sin
-  huérfanos; `node` compara la clave nueva con la anterior: distintas; `tf.sh plan` posterior sin cambios.
+  huérfanos; `node` compara la clave nueva con la anterior: distintas; `tf.sh plan` normal al final, sin cambios
+  (anotar S12).
 - [ ] 6.2 [infra] Owner, o un agente con su confirmación: `known_hosts` temporal con la clave nueva, `scp` del
   `host-setup.sh` actual y `sudo bash`, `--phase host`; actualizar `STAGING_SSH_HOST_KEY` y la huella de
   `infra/README.md`. Cumple 35b 9.2 y el resto de 9.3. Verificar: `STAGING-CHECK: OK` con P3 en `OK` (anotar S3) y P10

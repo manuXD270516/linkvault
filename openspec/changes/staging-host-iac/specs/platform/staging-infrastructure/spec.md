@@ -211,8 +211,8 @@ rechazar un plan con cualquier acción de destrucción o reemplazo, y uno que ca
 instancia salvo que se pida una reconstrucción; una destrucción SHALL admitirse solo para recursos de
 gobernanza (cuotas y presupuesto) nombrados uno a uno. La imagen SHALL fijarse por variable. Reconstruir SHALL reemplazar el
 volumen de arranque desde la consola sin conservar el anterior, conservando la instancia, su forma y su IP reservada,
-tras alinear las variables con la imagen y el tamaño elegidos y sincronizar el estado sin pedir una
-reconstrucción, y SHALL terminar copiando el script de preparación actual con la clave del host fijada y ejecutándolo; el camino por
+tras sincronizar el estado sin pedir una reconstrucción y alinear después las variables con la imagen y
+el tamaño que quedaron en el estado, y SHALL terminar copiando el script de preparación actual con la clave del host fijada y ejecutándolo; el camino por
 Terraform SHALL ser opcional. Tras reconstruir, la clave del host, el secreto `STAGING_SSH_HOST_KEY` y la huella
 anotada SHALL actualizarse.
 
@@ -238,7 +238,7 @@ anotada SHALL actualizarse.
 #### Scenario: Reconstrucción ensayada por consola
 
 - **GIVEN** el host creado y la pila de 35b todavía desechable
-- **WHEN** el owner reemplaza el volumen de arranque en la consola, pasa a `terraform.tfvars` la imagen y el tamaño elegidos, sincroniza el estado con `tf.sh plan --refresh-only` y ejecuta el script actual por `scp` y `sudo bash`
+- **WHEN** el owner reemplaza el volumen de arranque en la consola, sincroniza el estado con `tf.sh plan --refresh-only`, copia a `terraform.tfvars` la imagen y el tamaño que quedaron en el estado y ejecuta el script actual por `scp` y `sudo bash`
 - **THEN** el OCID de la instancia, su forma y su IP reservada SHALL ser los mismos
 - **AND** `check-host.sh --phase host` SHALL terminar en `STAGING-CHECK: OK` con la clave nueva fijada
 - **AND** el plan siguiente SHALL salir sin cambios

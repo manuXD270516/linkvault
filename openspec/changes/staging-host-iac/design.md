@@ -155,7 +155,8 @@ el script **no** pasa por `templatefile`:
 - Tamaño: el `user_data` codificado no supera el límite de Oracle (32 KB, supuesto S9); el guardia mide el script y la
   plantilla (D9).
 
-**El script** (`infra/staging/terraform/host-setup.sh`) tiene `set -euo pipefail`, una función `main` que llama a los
+**El script** (`infra/staging/terraform/host-setup.sh`) tiene `set -Eeuo pipefail` (la `E` hace que el `trap … ERR` se herede en funciones y subshells; debate C4), una
+variable `STEP` que `main` actualiza **antes** de cada paso, una función `main` que llama a los
 pasos en orden, una línea de registro por paso y, para `apt`, `-o DPkg::Lock::Timeout=600` (debate R10: en el primer
 arranque `unattended-upgrades` puede tener el candado). Cada paso comprueba antes de cambiar, así que se puede volver
 a ejecutar en un host vivo. Además:
@@ -163,7 +164,7 @@ a ejecutar en un host vivo. Además:
 - **Se instala a sí mismo** (debate N1): si `$0` no es `/usr/local/sbin/linkvault-host-setup.sh` (por ejemplo, la
   copia por `scp` de D8), `main` empieza copiándose ahí con `install -m 0755`, para que P10 compare siempre el script
   que corrió por última vez.
-- **Marca de fallo** (debate N7): `trap … ERR` escribe `LINKVAULT-HOST-SETUP-FAILED step=<n>` en `/dev/console`
+- **Marca de fallo** (debate N7, C4): `trap … ERR` escribe `LINKVAULT-HOST-SETUP-FAILED step=$STEP` en `/dev/console`
   antes de salir; así el historial de consola dice qué paso falló, y `host-key.sh` se niega si la ve.
 
 **Orden**, vigilado por el guardia dentro del bloque `main`:
@@ -284,10 +285,11 @@ Oracle sobre TLS con sesión con MFA, no el puerto 22 que se quiere autenticar.
 ### D8. Reconstrucción: «Replace boot volume» por consola, el script rehace el host
 
 **Camino principal (debate PO-10): el de 35b D14.** En la consola, *Instancia → Replace boot volume*, con la imagen
-Ubuntu 24.04 `aarch64` y la opción **«Preserve the boot volume»** desmarcada (debate R3). Después, **antes de
-refrescar** (debate N2), se pasan a `terraform.tfvars` el OCID de la imagen y el tamaño de disco elegidos en la
-consola; `tf.sh plan --refresh-only` y `tf.sh apply` de ese plan para que el estado vea el disco nuevo; y un
-`tf.sh plan` normal que tiene que salir **sin cambios**. **Nunca `--rebuild` después de una reconstrucción por
+Ubuntu 24.04 `aarch64` y la opción **«Preserve the boot volume»** desmarcada (debate R3). Después, en este orden
+(debate N2, corregido por C2): `tf.sh plan --refresh-only` y `tf.sh apply` de ese plan, para que el estado vea el
+disco nuevo; **luego** se copian a `terraform.tfvars` el `source_id` y el tamaño del volumen **que quedaron en el
+estado**, leídos con `node` de `terraform show -json` (no los que se recuerdan de la consola); y al final un
+`tf.sh plan` normal que tiene que salir **sin cambios** (supuesto S12). **Nunca `--rebuild` después de una reconstrucción por
 consola**: con `terraform.tfvars` desalineado, propondría reemplazar otra vez el disco recién hecho.
 
 **Siempre al final (debate R1):** el disco nuevo vuelve a ejecutar el `user_data` de la instancia, que puede ser más
@@ -330,13 +332,18 @@ de la lista de seguridad, lista por defecto vacía, `prevent_destroy` efectivo, 
 - falla ante cualquier `delete` salvo con `--allow-delete <dirección>`, que **solo** acepta direcciones de recursos de
   `governance.tf` (`oci_limits_quota.*`, `oci_budget_*`) y una por opción (debate N13: apagar la gobernanza);
 - falla si algún recurso del plan es de un tipo fuera de la lista de D1;
+- falla si la configuración del plan no tiene
+  `configuration.provider_config.oci.expressions.disable_auto_retries.constant_value == true` (debate C1);
+- en un plan `--refresh-only` solo mira `resource_changes` (debe estar vacío de acciones), no `resource_drift`: la
+  deriva de `source_details` tras una reconstrucción por consola es justo lo que ese plan registra (debate C2);
 - **sobre el valor planificado** (debate PO-17, N3): exactamente una `oci_core_instance`, con `shape` =
   `VM.Standard.A1.Flex`, `ocpus` = 2, `memory_in_gbs` = 12, `boot_volume_vpus_per_gb` = 10 e
   `is_preserve_boot_volume_enabled` = false;
 - imprime solo direcciones de recursos y acciones, nunca valores.
 
-Proveedor fijado y reintentos apagados **no** los mira `plan-check.mjs`: los cubren el fichero de bloqueo (`init
--lockfile=readonly`) y los tests (PO-17).
+La versión del proveedor la fija el fichero de bloqueo (`init -lockfile=readonly`); los reintentos apagados los
+comprueba `plan-check.mjs` sobre la configuración del plan, porque los tests de plan no ven el bloque `provider`
+(debate C1, que corrige lo dicho en PO-17).
 
 **3. Guardia del repositorio** (`tools/repo-checks/src/staging-terraform.check.mjs`), solo lo que ni los tests ni el
 plan ven porque está en el texto o en el índice de git, comparando **sin comentarios**:
@@ -369,7 +376,7 @@ milisegundos.
 | id | Comprobación | Regla de corte |
 |---|---|---|
 | E9 | 27017, 6379 y 8080 cerrados desde fuera (existente) | **sí** |
-| P1 | 80 y 443 no filtrados: `curl --connect-timeout 5` contra cada puerto da **OK solo con código 7 y un mensaje que contiene «refused»** (debate N4); plazo agotado, «no route to host» u otro código 7 = FALLO. Si en la plataforma del operador curl no distingue el rechazo del ICMP de la imagen (lo prueba la tarea 2.6), P1 pasa a `INFO` y deja de ser regla de corte en esa plataforma | **sí** |
+| P1 | 80 y 443 no filtrados, clasificados por el error del sistema (debate C3): `timeout 6 bash -c 'exec 3<>/dev/tcp/<ip>/<puerto>' 2>&1` (como E9): «Connection refused» = OK; «No route to host», plazo agotado o cualquier otro error = FALLO. Alternativa, `nc -vz -w5`; `curl` solo como respaldo si ninguna de las dos está. Si en la plataforma del operador no se distingue el rechazo del ICMP de la imagen (lo prueba la tarea 2.6), P1 pasa a `INFO` y deja de ser regla de corte en esa plataforma | **sí** |
 | H1 | SSH solo con clave (existente) | |
 | P2 | `aarch64`, 2 CPU y `MemTotal` entre 11 y 12 GiB | |
 | P3 | `cloud-init status --format json`: `status` = `done` y `errors` vacío (debate R10) | **sí** |
@@ -445,6 +452,9 @@ aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de s
 - **S9** El límite de tamaño de `user_data` de Oracle (32 KB) y si se mide antes o después del base64 (D4).
 - **S10** La imagen Ubuntu 24.04 `aarch64` de Oracle trae `netfilter-persistent` y un `REJECT` en INPUT (D4).
 - **S11** Docker no vacía `DOCKER-USER` al reiniciarse; el temporizador cubre el caso de que sí (D4).
+- **S12** Tras «Replace boot volume» en la consola, un plan `--refresh-only` registra el nuevo `source_id` y tamaño
+  del volumen en el estado, y con esos valores copiados a `terraform.tfvars` el plan normal sale sin cambios (D8).
+  Ensayo, tarea 6.1.
 
 ## Risks / Trade-offs
 
@@ -522,7 +532,8 @@ aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de s
   **Recomendación: (a).** El host es la ruta crítica de 35b; este change no puede retrasarlo por sus propios fallos, y
   la falta de capacidad no es uno de ellos.
 - **Q7 [bloqueante antes del 2026-12-07] ¿Cómo se hace el primer despliegue de 35b (6.3)?** (debate PO-15, antes en Q1
-  por R19) La corrida `42344081533` del PR-1b solo se puede relanzar hasta el **2026-12-07**, y el host no estará
+  por R19). **Se le pregunta al owner ahora, aparte de la aprobación del change** (debate PO-19); la sesión principal
+  anota su respuesta en 35b 6.3 y en «Plazo que corre» de `RUNBOOK-DESPLIEGUE.md`, y la tarea 0.3 solo lo comprueba. La corrida `42344081533` del PR-1b solo se puede relanzar hasta el **2026-12-07**, y el host no estará
   antes.
   - (a) Usar la alternativa escrita de 35b 6.3: `cd-staging` a mano sobre `main` fuera del modo de prueba, cuando el
     host y los secretos existan. Desde esa corrida cuentan los 30 días de 9.4 y 11.6.
@@ -604,4 +615,17 @@ Critic: P0 = 0 (N1-N13). Business: V0 = 1 (PO-13 a PO-18). Decisiones de la sesi
 | N12 | critic | aceptado: hasta 35c, un PR que cambie `infra/staging/terraform/**` se fusiona solo con `tf.sh check` corrido y citado en el PR (D11, ADR-073, fila 47) | sin job de CI, la comprobación tiene que dejar rastro |
 | N13 | critic | aceptado: `--allow-delete <dirección>` limitado a recursos de `governance.tf`, con caso (D9, 2.4) | apagar la gobernanza no debe obligar a saltarse `plan-check.mjs` |
 
-Pendiente: ronda 3.
+## Debate ronda 3
+
+Critic: P0 = 0. Business: V0 = 0. Última ronda; decisiones de la sesión principal como `reflect` (2026-12-03), sobre
+`e8d69a10`.
+
+| id | origen | decisión | motivo |
+|---|---|---|---|
+| C1 | critic | aceptado: `plan-check.mjs` vuelve a exigir `disable_auto_retries.constant_value == true` en la configuración del plan, con el caso `rejects_auto_retries_enabled` en 2.4; corregido el párrafo de D9 | los tests de plan no ven el bloque `provider`, y así coincide con el escenario de la spec |
+| C2 | critic | aceptado: 6.1 en orden inverso (refresco primero, después `terraform.tfvars` con lo que quedó en el estado, al final el plan sin cambios); S12 nuevo; en un plan `--refresh-only`, `plan-check.mjs` solo mira `resource_changes` (caso `accepts_refresh_only_with_source_drift`) | los valores reales están en el estado, no en la memoria de la consola |
+| C3 | critic | aceptado: P1 clasifica por el error del sistema con `/dev/tcp` (como E9), `nc` como alternativa y `curl` como respaldo; 2.6 prueba rechazo, `REJECT` con ICMP y plazo desde Windows y desde Linux | el código 7 de curl no distingue los casos en todas las plataformas |
+| C4 | critic | aceptado: `set -Eeuo pipefail` y `STEP` antes de cada paso; 2.2 lo verifica en un contenedor con un paso que falla a propósito | sin `-E` el `trap … ERR` no se hereda en funciones |
+| PO-19 | business | aceptado: Q7 se le pregunta al owner ahora, aparte de la aprobación; la sesión principal anota la respuesta y 0.3 solo comprueba que esté | el plazo del 2026-12-07 no espera a la aprobación del change |
+
+CONVERGENCIA: SI
