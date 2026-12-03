@@ -50,7 +50,7 @@ respaldo y lo que endurece el plan.
 ensayo de reconstrucción 9.1-9.4 (`tasks.md` de 35b). Por eso el respaldo (C1) y el filtro de salida (C2) entran recién
 en la ventana posterior a la 11.6 (fase 8).
 
-**Decisión del owner (2026-12-03, Q7 de `staging-host-iac`): se usa la alternativa escrita.** La corrida `42344081533` se deja vencer el 2026-12-07; el primer despliegue lanza `cd-staging` a mano sobre `main` fuera del modo de prueba, y desde entonces «la corrida de 6.3» es esa.
+Primer despliegue (staging-host-iac Q7, 2026-12-03): **se usa la alternativa escrita**, por decisión del owner. La corrida `42344081533` se deja vencer el 2026-12-07; el primer despliegue lanza `cd-staging` a mano sobre `main` fuera del modo de prueba, y desde entonces «la corrida de 6.3» es esa.
 
 **Plazo que corre:** GitHub deja relanzar jobs de una corrida hasta 30 días después de creada. La corrida `42344081533`
 (push de PR-1b, creada el 2026-11-07) vence el **2026-12-07**, y estas tareas la relanzan:
