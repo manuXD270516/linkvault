@@ -112,7 +112,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `LINKVAULT-HOST-SETUP-FAILED step=<n>` con el número de ese paso y no la `OK` (`writes_failed_marker_on_error`, C4); un `node -e` comprueba que no hay `reload` ni `restart` de
   `netfilter-persistent`.
   Estado (2026-12-03): hecha. Casos en script-tests/host-setup.container-test.sh: units_verify (systemd-analyze verify de las dos unidades y el temporizador; el temporizador apunta a -recheck), installs_itself, writes_ok_marker_last, writes_failed_marker_on_error (ejecutado de verdad: sshd -t con un fichero inválido da FAILED step=8 y no la OK), writes_failed_marker_on_set_e_failure (trap ERR heredado, step=2) y no_reload_restart_of_netfilter_persistent. Falsados y restaurados: sin trap, sin -E, sin sshd -t, sin autoinstalación, con reload, temporizador a la unidad equivocada.
-- [ ] 2.3 [infra] `tf.sh` (D6): `check`, `plan` (corre `check` antes y se niega si falla; siempre `-out`),
+- [x] 2.3 [infra] `tf.sh` (D6): `check`, `plan` (corre `check` antes y se niega si falla; siempre `-out`),
   `plan --refresh-only` y `apply` (solo de un plan que pasó `plan-check.mjs`); `plan`/`apply` se niegan si la ruta
   del estado, normalizada con `cygpath -m`, está dentro de cualquier work tree de git o sin configurar, o si la
   versión de `terraform` no es la de `.terraform-version`; sin reintentos. Casos: `refuses_state_inside_repo_windows_path`
@@ -120,6 +120,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `refuses_unconfigured_state`, `refuses_wrong_terraform_version`, `plan_refuses_when_check_fails`,
   `refresh_only_plan_goes_through_plan_check`, `check_runs_fmt_validate_test`. Verificar: los ocho casos dan el
   código esperado (con un `terraform` falso en el `PATH` que registra los argumentos); `bash -n` sale 0.
+  Estado (2026-12-03): hecha. script-tests/tf.test.sh con un terraform falso en el PATH: los ocho casos pedidos (refuses_state_inside_repo_windows_path, _msys_path, _main_checkout, refuses_unconfigured_state, refuses_wrong_terraform_version, plan_refuses_when_check_fails, refresh_only_plan_goes_through_plan_check, check_runs_fmt_validate_test) más positivo y cinco de apply (sin plan comprobado, opciones distintas, plan modificado, plan-check en rojo). Rojo inicial sin tf.sh; falsados y restaurados: sin la guardia de work tree, sin cygpath, sin la versión, sin check antes del plan, sin --refresh-only a plan-check. Nota: el estado se configura con LV_TF_STATE y el plan queda al lado (<estado>.tfplan).
 - [ ] 2.4 [infra] `plan-check.mjs` (D9) con `--rebuild` y `--allow-delete <dirección>`, sin imprimir valores. Casos con
   planes JSON sintéticos en el scratchpad: `rejects_delete`, `rejects_replace`,
   `rejects_source_details_change_without_rebuild`, `allows_source_details_change_with_rebuild`,
