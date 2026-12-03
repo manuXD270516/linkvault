@@ -63,6 +63,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `security_list_opens_only_22_80_443`, `default_security_list_has_no_rules`,
   `subnet_uses_only_the_staging_security_list`. Verificar: `terraform test` en verde; **falsación:** una regla TCP
   8080 deja `security_list_opens_only_22_80_443` en rojo; restaurar.
+  Estado (2026-12-03): código listo; falta verificar con Terraform (no instalado). network.tf y tests/network.tftest.hcl con security_list_opens_only_22_80_443, default_security_list_has_no_rules y subnet_uses_only_the_staging_security_list. Riesgo anotado: la comparación de la subred contra el id de la lista puede ser desconocida en un plan con proveedor simulado (hoy solo se afirma length == 1). Pendiente: terraform test y la falsación (regla TCP 8080 deja el primer caso en rojo).
 - [ ] 1.4 [infra] `compute.tf` (D1, D3, D8): instancia con forma, OCPU, memoria y `boot_volume_vpus_per_gb`
   literales, `source_details` desde `var.image_ocid` con `is_preserve_boot_volume_enabled = false`,
   `preserve_boot_volume = false`, `fault_domain` opcional, VNIC sin IP pública, `precondition` de región de origen,
