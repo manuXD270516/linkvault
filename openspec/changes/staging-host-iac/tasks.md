@@ -58,12 +58,12 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `terraform test` en verde; **falsación:** quitar la validación del volumen, ver `rejects_boot_volume_over_100` en rojo
   y restaurar.
   Estado (2026-12-03): hecha. variables.tf, terraform.tfvars.example (solo marcadores) y tests/variables.tftest.hcl: los seis casos pedidos más accepts_valid_variables, rejects_deploy_key_with_comment y accepts_alert_email_when_payg; terraform test en verde (23 casos entre los cuatro ficheros). Falsación: con la validación del volumen reducida a > 0, rejects_boot_volume_over_100 sale en rojo («Missing expected failure»); restaurada.
-- [ ] 1.3 [infra] `network.tf` (D1): compartimento, VCN, IGW, tabla de rutas, lista de seguridad (TCP 22/80/443, ICMP
+- [x] 1.3 [infra] `network.tf` (D1): compartimento, VCN, IGW, tabla de rutas, lista de seguridad (TCP 22/80/443, ICMP
   3, salida libre), lista por defecto sin reglas, subred que usa solo esas. Primero `tests/network.tftest.hcl`:
   `security_list_opens_only_22_80_443`, `default_security_list_has_no_rules`,
   `subnet_uses_only_the_staging_security_list`. Verificar: `terraform test` en verde; **falsación:** una regla TCP
   8080 deja `security_list_opens_only_22_80_443` en rojo; restaurar.
-  Estado (2026-12-03): código listo; falta verificar con Terraform (no instalado). network.tf y tests/network.tftest.hcl con security_list_opens_only_22_80_443, default_security_list_has_no_rules y subnet_uses_only_the_staging_security_list. Riesgo anotado: la comparación de la subred contra el id de la lista puede ser desconocida en un plan con proveedor simulado (hoy solo se afirma length == 1). Pendiente: terraform test y la falsación (regla TCP 8080 deja el primer caso en rojo).
+  Estado (2026-12-03): hecha. network.tf y tests/network.tftest.hcl con security_list_opens_only_22_80_443, default_security_list_has_no_rules y subnet_uses_only_the_staging_security_list (esta última solo afirma una lista de seguridad: con el proveedor simulado el id no se compara). terraform test en verde. Falsación: una regla TCP 8080 en lugar de la 443 deja security_list_opens_only_22_80_443 en rojo; restaurada.
 - [ ] 1.4 [infra] `compute.tf` (D1, D3, D8): instancia con forma, OCPU, memoria y `boot_volume_vpus_per_gb`
   literales, `source_details` desde `var.image_ocid` con `is_preserve_boot_volume_enabled = false`,
   `preserve_boot_volume = false`, `fault_domain` opcional, VNIC sin IP pública, `precondition` de región de origen,
