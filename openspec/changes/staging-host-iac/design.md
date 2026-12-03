@@ -100,7 +100,10 @@ disponibilidad (debate R13).
 para no añadir pasos a la sesión que más importa. `governance_enabled` se enciende cuando el owner toma la decisión de
 pago por uso (35b 5.10), y `payg_budget_enabled` además si la decisión es sí; ese `apply` va en el mismo momento de
 convertir la cuenta, como exige el runbook. La instancia declara `depends_on = [oci_limits_quota.staging]`, sin efecto
-mientras la cuota no exista (`count = 0`).
+mientras la cuota no exista (`count = 0`). Las tres cuotas (`standard-a1-core-count`, `standard-a1-memory-count`,
+`total-storage-gb`) son **por dominio de disponibilidad** (supuesto S6, comprobado): sin `where request.ad = …` se
+aplicarían a cada dominio. Por eso las sentencias fijan 2 OCPU, 12 GB y 200 GB `where request.ad = '<dominio elegido>'`
+y ponen cero en el resto (`where request.ad != …`).
 
 - *Descartado:* cuotas en el primer `apply`. Más superficie en la sesión crítica, y en la cuenta gratuita un error de
   forma ya falla al crear.
@@ -113,8 +116,10 @@ mientras la cuota no exista (`count = 0`).
   sin `alias`. `required_version` exacto (la última 1.x estable el día de la tarea 1.1), escrito también en
   `.terraform-version`, que lee `tf.sh`.
 - `.terraform.lock.hcl` **versionado**, con hashes para `windows_amd64`, `linux_amd64` y `linux_arm64`.
-- **Reintentos del proveedor apagados:** `disable_auto_retries = true`. El proveedor reintenta por defecto ciertos
-  errores durante minutos, entre ellos los `500`, que es como responde «Out of host capacity» (supuesto S1).
+- **Reintentos del proveedor apagados:** `disable_auto_retries = true`. El proveedor reintenta por defecto durante
+  minutos los `429`, los `500` y los errores de red (supuesto S1, comprobado). «Out of host capacity» llega como `500`,
+  pero la 9.15.0 ya no lo reintenta aunque los reintentos estén encendidos; la opción sigue porque cubre los demás
+  `500` y `429`. Sin `retries_config_file`, que tendría prioridad sobre ella.
 - **Autenticación: una clave de API por sesión** (debate PO-3, R6). Antes de cada sesión de `plan`/`apply`, el owner
   crea una clave de API en la consola (*My profile → API keys*; entrar a la consola exige MFA), la deja en
   `~/.oci/` con su perfil y, **al terminar la sesión, la borra en la consola** y borra el fichero. La tarea que cierra
@@ -152,8 +157,9 @@ el script **no** pasa por `templatefile`:
   script lee el fichero **línea a línea**, aceptando solo esas dos claves y el mismo formato, **sin `source`** (debate
   N8): un valor malformado no se ejecuta como shell.
 - `runcmd`: ejecutar el script. Nada más.
-- Tamaño: el `user_data` codificado no supera el límite de Oracle (32 KB, supuesto S9); el guardia mide el script y la
-  plantilla (D9).
+- Tamaño: el `metadata` completo de la instancia, con `user_data` ya en base64 y las claves públicas, queda por debajo
+  del límite de Oracle de **32 000 bytes** para `metadata` y `extendedMetadata` juntos (supuesto S9, comprobado); el
+  guardia y el test lo miden así (D9).
 
 **El script** (`infra/staging/terraform/host-setup.sh`) tiene `set -Eeuo pipefail` (la `E` hace que el `trap … ERR` se herede en funciones y subshells; debate C4), una
 variable `STEP` que `main` actualiza **antes** de cada paso, una función `main` que llama a los
@@ -308,8 +314,9 @@ en el host es el del árbol de trabajo (o el sha dado con `--setup-sha`).
   `infra/README.md`.
 - **La IP reservada sobrevive** en los dos caminos.
 - **Cambios de configuración en un host vivo**: se edita `host-setup.sh`, se copia y ejecuta igual que arriba y se
-  verifica con `--phase host` y P10. Si `metadata` no se actualiza en el lugar (supuesto S5), `ignore_changes =
-  [metadata["user_data"]]`; nunca un cambio de configuración reemplaza la instancia.
+  verifica con `--phase host` y P10. Como cambiar `metadata["user_data"]` o `metadata["ssh_authorized_keys"]` fuerza el
+  reemplazo de la instancia (supuesto S5, comprobado), la instancia lleva `ignore_changes = [metadata["user_data"],
+  metadata["ssh_authorized_keys"]]`; nunca un cambio de configuración reemplaza la instancia.
 
 - *Descartado:* `-replace` de la instancia (vuelve a la lotería de capacidad); crear la nueva antes de terminar la
   vieja (no cabe en 2/12 o cobraría).
@@ -363,7 +370,7 @@ plan ven porque está en el texto o en el índice de git, comparando **sin comen
 6. sintaxis de plantilla: el script se entrega con `filebase64("host-setup.sh")`, nunca con `templatefile`, y no
    contiene `%{`;
 7. ningún `\r` en `*.tf`, `*.tftpl` ni `host-setup.sh` (debate R18);
-8. tamaño: script en base64 + plantilla por debajo de 30 KB (margen sobre el límite de S9).
+8. tamaño: `metadata` codificado completo (script en base64, plantilla y claves) por debajo de 32 000 bytes (S9).
 
 **Caché del guardia (debate R5):** el target `check-staging-terraform` lleva `cache: false`. Lo que vigila el punto 1
 incluye ficheros ignorados o recién forzados al índice, que los `inputs` de Nx no garantizan ver; un verde
