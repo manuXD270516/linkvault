@@ -121,7 +121,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `refresh_only_plan_goes_through_plan_check`, `check_runs_fmt_validate_test`. Verificar: los ocho casos dan el
   código esperado (con un `terraform` falso en el `PATH` que registra los argumentos); `bash -n` sale 0.
   Estado (2026-12-03): hecha. script-tests/tf.test.sh con un terraform falso en el PATH: los ocho casos pedidos (refuses_state_inside_repo_windows_path, _msys_path, _main_checkout, refuses_unconfigured_state, refuses_wrong_terraform_version, plan_refuses_when_check_fails, refresh_only_plan_goes_through_plan_check, check_runs_fmt_validate_test) más positivo y cinco de apply (sin plan comprobado, opciones distintas, plan modificado, plan-check en rojo). Rojo inicial sin tf.sh; falsados y restaurados: sin la guardia de work tree, sin cygpath, sin la versión, sin check antes del plan, sin --refresh-only a plan-check. Nota: el estado se configura con LV_TF_STATE y el plan queda al lado (<estado>.tfplan).
-- [ ] 2.4 [infra] `plan-check.mjs` (D9) con `--rebuild` y `--allow-delete <dirección>`, sin imprimir valores. Casos con
+- [x] 2.4 [infra] `plan-check.mjs` (D9) con `--rebuild` y `--allow-delete <dirección>`, sin imprimir valores. Casos con
   planes JSON sintéticos en el scratchpad: `rejects_delete`, `rejects_replace`,
   `rejects_source_details_change_without_rebuild`, `allows_source_details_change_with_rebuild`,
   `rejects_resource_type_outside_allowlist`, `rejects_shape_change` (`ocpus` 4 en el valor planificado),
@@ -131,6 +131,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `rejects_allow_delete_outside_governance` (`--allow-delete oci_core_instance.staging`),
   `accepts_create_only_plan`. Verificar: los doce casos dan el código esperado y ninguna salida contiene un valor del
   plan (`node` busca los valores sintéticos en la salida).
+  Estado (2026-12-03): hecha. script-tests/plan-check.test.mjs con 27 casos sobre planes JSON sintéticos: los doce pedidos (rejects_delete, rejects_replace, rejects_source_details_change_without_rebuild, allows_source_details_change_with_rebuild, rejects_resource_type_outside_allowlist, rejects_shape_change, rejects_second_instance, rejects_auto_retries_enabled, accepts_refresh_only_with_source_drift, allows_delete_of_governance_resource_with_flag, rejects_allow_delete_outside_governance, accepts_create_only_plan) y quince más (vpus, volumen conservado, retries_config_file por S1, etc.); ninguna salida contiene el valor centinela de los planes. Rojo inicial sin el script (27 fallos); falsadas nueve reglas y restauradas. Supuestos de forma del JSON a confirmar con el primer plan real (3.2): boot_volume_vpus_per_gb e is_preserve_boot_volume_enabled dentro de source_details, preserve_boot_volume en la raíz de la instancia; en un plan --refresh-only la instancia puede faltar en planned_values (se admite).
 - [ ] 2.5 [infra] `host-key.sh` (D5) con `--from-file` (por defecto) e `--instance` (opcional, CLI). Casos con
   historiales sintéticos (claves generadas en el momento con `ssh-keygen`): `fails_without_setup_marker`,
   `fails_with_setup_error` (marca `LINKVAULT-HOST-SETUP-FAILED`), `fails_with_failed_marker_after_ok` (una ejecución
