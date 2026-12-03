@@ -47,6 +47,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `terraform providers lock -platform=windows_amd64 -platform=linux_amd64 -platform=linux_arm64`. Verificar:
   `terraform init -backend=false` y `validate` salen 0; un `node -e` sobre el lock encuentra `version = "9.15.0"` y al
   menos tres líneas `h1:`.
+  Estado (2026-12-03): código listo; falta verificar con Terraform (no instalado). Escritos versions.tf (required_version = 1.17.3, la última 1.x estable según checkpoint.hashicorp.com el 2026-12-03; oracle/oci 9.15.0 exacto; backend local sin path), providers.tf (un bloque, sin alias, disable_auto_retries = true, sin retries_config_file por S1; suma la variable oci_auth para la opción SecurityToken de D2/S7) y .terraform-version. Pendiente con Terraform: .terraform.lock.hcl con terraform providers lock para windows_amd64, linux_amd64 y linux_arm64, init -backend=false y validate.
 - [ ] 1.2 [infra] `variables.tf` y `terraform.tfvars.example` (`tenancy_ocid`, `region`, `config_file_profile`,
   `availability_domain_number` 1-3, `fault_domain` opcional, `image_ocid`, `boot_volume_size_in_gbs` 50-100,
   `admin_ssh_public_key` y `deploy_ssh_public_key` con prefijo `ssh-ed25519 ` y sin `PRIVATE KEY`,
