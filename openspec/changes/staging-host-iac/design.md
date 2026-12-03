@@ -490,6 +490,8 @@ aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de s
 
   **Recomendación: (a).** En cualquier caso **el `apply` puede hacerse desde la rama antes de la fusión** (debate
   PO-7): la fusión no está en la ruta crítica del host. Lo de 35b 6.3 es la Q7.
+
+  Respuesta del owner (2026-12-03): «Aprobado, Q1 a Q6 y Q8 en las recomendaciones». Q1 = (a).
 - **Q2 [no bloqueante] ¿Cuándo entran cuotas y presupuesto?**
   - (a) Con la decisión de 35b 5.10: `governance_enabled` al decidir (sea sí o no), `payg_budget_enabled` solo si la
     decisión es pasar a pago por uso, en el mismo momento de convertir la cuenta (D1).
@@ -497,6 +499,8 @@ aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de s
   - (c) Todo en la consola, como la fase 1.
 
   **Recomendación: (a).** El primer `apply` queda mínimo y las cuotas llegan cuando la cuenta puede empezar a cobrar.
+
+  Respuesta del owner (2026-12-03): «Aprobado, Q1 a Q6 y Q8 en las recomendaciones». Q2 = (a).
 - **Q3 [no bloqueante] ¿`fmt`/`validate`/`test` en CI ya?**
   - (a) Job `terraform-static` en `ci.yml` ahora.
   - (b) Diferirlo a 35c, con el workflow reutilizable; mientras tanto, `tf.sh check` en local en cada sesión y el
@@ -504,12 +508,16 @@ aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de s
 
   **Recomendación: (b)** (debate PO-8): no toca `ci.yml` con `main` congelado ni choca con 35c, y quien ejecuta
   Terraform es una sola persona que ya corre `tf.sh check` antes de cada `plan`.
+
+  Respuesta del owner (2026-12-03): «Aprobado, Q1 a Q6 y Q8 en las recomendaciones». Q3 = (b).
 - **Q4 [bloqueante para el primer `apply` (tarea 3.1)] ¿Dónde vive el estado?**
   - (a) Local en la PC del owner fuera del repositorio, con copia junto a la de `.env.staging` (D6).
   - (b) Bucket de Object Storage de la misma cuenta.
   - (c) HCP Terraform.
 
   **Recomendación: (a).** (b) comparte el riesgo de reclamación de la cuenta.
+
+  Respuesta del owner (2026-12-03): «Aprobado, Q1 a Q6 y Q8 en las recomendaciones». Q4 = (a).
 - **Q5 [no bloqueante] ¿Hay algo creado a mano en la cuenta?** Compartimento, VCN, instancia, IP reservada, **y
   también cuotas o presupuesto** (debate R12).
   - (a) Nada: el primer `apply` crea todo.
@@ -518,6 +526,8 @@ aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de s
 
   **Recomendación:** responder con lo que muestre la consola; sin respuesta, (a), y si el primer `plan` propone crear
   algo que ya existe, se detiene y se pasa a (b).
+
+  Respuesta del owner (2026-12-03): «Aprobado, Q1 a Q6 y Q8 en las recomendaciones». Q5 = (a): nada creado a mano; si el primer `plan` propone crear algo que ya exista, se importa.
 - **Q6 [bloqueante para 3.1] ¿Hasta cuándo se insiste con Terraform?** (debate PO-1)
   - (a) Plazo: **dos sesiones del owner desde 3.1 con problemas de código, herramienta o cuenta** (debate PO-13, N10):
     S1 resulta falso, `tf.sh check` o `tf.sh plan` no pasan, la autenticación falla, o `plan-check.mjs` da rojo sin
@@ -531,6 +541,8 @@ aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de s
 
   **Recomendación: (a).** El host es la ruta crítica de 35b; este change no puede retrasarlo por sus propios fallos, y
   la falta de capacidad no es uno de ellos.
+
+  Respuesta del owner (2026-12-03): «Aprobado, Q1 a Q6 y Q8 en las recomendaciones». Q6 = (a).
 - **Q7 [bloqueante antes del 2026-12-07] ¿Cómo se hace el primer despliegue de 35b (6.3)?** (debate PO-15, antes en Q1
   por R19). **Se le pregunta al owner ahora, aparte de la aprobación del change** (debate PO-19); la sesión principal
   anota su respuesta en 35b 6.3 y en «Plazo que corre» de `RUNBOOK-DESPLIEGUE.md`, y la tarea 0.3 solo lo comprueba. La corrida `42344081533` del PR-1b solo se puede relanzar hasta el **2026-12-07**, y el host no estará
@@ -550,6 +562,8 @@ aquí con la fuente. Si alguno sale distinto, se corrige la decisión antes de s
   - (b) No: basta con la instrucción del README.
 
   **Recomendación: (a).** Una instrucción se puede pasar por alto; una denegación no.
+
+  Respuesta del owner (2026-12-03): «Aprobado, Q1 a Q6 y Q8 en las recomendaciones». Q8 = (a): la regla de denegación la agrega el owner en su configuración.
 
 ## Debate ronda 1
 

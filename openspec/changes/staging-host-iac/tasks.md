@@ -18,7 +18,7 @@ protocolo de capacidad, D2). **Repositorio público:** ninguna
 nota lleva IP, OCID, región, nombre del tenancy ni salidas de `terraform output`; las salidas se vuelcan a ficheros del
 scratchpad y se leen con `node`.
 
-- [ ] 0.1 [infra] Las respuestas del owner a Q1-Q8 están anotadas debajo de cada pregunta del `design.md`, en una línea
+- [x] 0.1 [infra] Las respuestas del owner a Q1-Q8 están anotadas debajo de cada pregunta del `design.md`, en una línea
   que empieza por «Respuesta del owner (AAAA-MM-DD):». Si Q1 = (c) o Q6 = (b), se ajusta antes de seguir; si Q2, Q3 o
   Q4 no son las recomendadas, se ajustan D1, D9 o D6, la spec y estas tareas. Q8 es una sugerencia: su respuesta no
   cambia ninguna tarea. Verificar: un `node -e` que cuente las líneas «Respuesta del owner (20» en `design.md` da al
