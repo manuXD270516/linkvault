@@ -1,0 +1,17 @@
+#cloud-config
+# Primer arranque del host de staging (design D4). Solo claves PÚBLICAS: nada secreto en los datos de arranque.
+# El script llega en base64 (filebase64) y NO pasa por esta plantilla.
+write_files:
+  - path: /usr/local/sbin/linkvault-host-setup.sh
+    owner: root:root
+    permissions: "0755"
+    encoding: b64
+    content: ${script_b64}
+  - path: /etc/linkvault/host-setup.env
+    owner: root:root
+    permissions: "0644"
+    content: |
+      DEPLOY_SSH_PUBLIC_KEY=${deploy_ssh_public_key}
+      ADMIN_USER=${admin_user}
+runcmd:
+  - [/usr/local/sbin/linkvault-host-setup.sh]

@@ -87,6 +87,7 @@ Todos los ficheros de test llevan `mock_provider "oci"` con `mock_data` por defe
   `user_data_carries_script_in_base64_and_no_private_key`. Verificar: `terraform test` en verde; el `user_data`
   renderizado, decodificado con `node` en el scratchpad, pasa `cloud-init schema -c <fichero>` en un contenedor
   `ubuntu:24.04` desechable, y su tamaño queda por debajo de 30 KB.
+  Estado (2026-12-03): código listo; verificado en parte; falta verificar con Terraform (no instalado). cloud-init.yaml.tftpl y outputs.tf escritos; el caso user_data_carries_script_in_base64_and_no_private_key y metadata_fits_in_32000_bytes están en tests/compute.tftest.hcl. Verificado sin Terraform: renderizada la plantilla con node (mismo reemplazo simple de ${...}), cloud-init schema -c en un contenedor ubuntu:24.04 da «Valid schema» y un YAML roto da rojo; por S9 (0.2) el metadata completo codificado (user_data en base64 + clave de admin + nombres de claves) mide 26 575 bytes frente a 32 000 (margen de unos 5 KB: el script solo puede crecer unos 3 KB antes de acercarse al límite). Pendiente: terraform test y que el user_data decodificado del plan pase el esquema.
 - [ ] 1.7 [infra] `.gitignore` (patrones de D6) y `terraform fmt -recursive`. Verificar: `fmt -check -recursive` sale
   0; con `terraform.tfstate`, `terraform.tfvars`, `tfplan` e `imports.local.tf` vacíos creados en el directorio,
   `git status --porcelain` no lista ninguno; se borran.
