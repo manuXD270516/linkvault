@@ -27,12 +27,13 @@ scratchpad y se leen con `node`.
   Oracle, y anotar en cada supuesto «Comprobado (fuente: <URL>): …» o «Sin respuesta en la documentación: se comprueba
   en la tarea N». Si S1 es falso, se detiene el change y se replantea D7. Verificar: un `node -e` encuentra «Comprobado»
   o «Sin respuesta» en los seis.
-- [ ] 0.3 [infra] Comprobación, no escritura (PO-19): la respuesta del owner a Q7, que se le pregunta aparte de la
+- [x] 0.3 [infra] Comprobación, no escritura (PO-19): la respuesta del owner a Q7, que se le pregunta aparte de la
   aprobación del change y que anota la sesión principal antes del 2026-12-07, ya figura como una línea «Primer
   despliegue (staging-host-iac Q7, AAAA-MM-DD): …» bajo la tarea 6.3 de `openspec/changes/staging-host/tasks.md` y en
   la tabla «Plazo que corre» de `docs/despliegue/RUNBOOK-DESPLIEGUE.md`, con la corrida de referencia para los 30 días
   de 9.4 y 11.6. Si falta, se detiene el change y se avisa; no se anota desde esta tarea. Verificar: un `node -e` encuentra la línea en los dos ficheros y que la fecha es anterior o igual a
   2026-12-07.
+  Estado (2026-12-03): hecha. Con #107 en `main` (fusionado en esta rama), un `node -e` encuentra la línea «Primer despliegue (staging-host-iac Q7, 2026-12-03)» con la corrida de referencia en los dos ficheros, y la fecha no pasa del 2026-12-07; con un límite del 2026-12-01 da rojo en ambos.
 
 **Tramo 1: lo mínimo para crear el host.**
 
