@@ -49,3 +49,50 @@ equivalente). El CV en el almacén de objetos es best-effort (omitible con log).
 - **WHEN** corre el seed
 - **THEN** NO SHALL invocar el cliente Meili desde el proceso del seed
 - **AND** SHALL encolar o ejecutar el backfill/outbox existente de `job_preview`
+
+### Requirement: El dataset demo cubre las tres reglas de «Tu semana»
+
+El seed demo SHALL incluir, además de lo existente, un link guardado por Ana y seguido con estado `saved` cuyo
+`preview.expiresAt` sea la fecha UTC de la corrida más 3 días, fijado por el mismo camino de edición de preview que el
+resto del dataset. Tras la corrida, el plan semanal de Ana SHALL contener exactamente una acción de cada regla:
+`apply_before_close` para ese link, `follow_up` para la postulación quieta y `ask_know_someone` para el link marcado
+por Bob. Para que el plan siga igual en corridas posteriores, cada corrida SHALL fijar `statusChangedAt` de la
+postulación del link marcado por Bob a la hora de la corrida. Una segunda corrida SHALL mover `expiresAt` a la nueva
+fecha + 3 sin duplicar links ni postulaciones.
+
+#### Scenario: Ana ve su semana
+
+- **GIVEN** Mongo local sin datos demo y guards OK
+- **WHEN** se ejecuta `api:seed-demo` y Ana pide `GET /api/applications/weekly-plan`
+- **THEN** SHALL recibir tres acciones con reglas `apply_before_close`, `follow_up` y `ask_know_someone`
+
+#### Scenario: Segunda corrida
+
+- **GIVEN** el seed ya aplicado hace 12 días
+- **WHEN** se vuelve a ejecutar `api:seed-demo` y Ana pide el plan
+- **THEN** el link que vence pronto SHALL tener `expiresAt` igual a hoy + 3 días
+- **AND** el plan de Ana SHALL seguir teniendo una acción de cada regla, con `ask_know_someone` para el link marcado
+  por Bob
+- **AND** NO SHALL haber links ni postulaciones duplicadas
+
+### Requirement: El grupo demo alimenta la semana del grupo
+
+El seed demo SHALL fijar, por el mismo camino de edición de preview que el resto del dataset, habilidades en tres
+links del grupo demo: el link abierto con salario (Docker, TypeScript, NestJS), el de la postulación quieta (Docker,
+Kotlin) y el que vence pronto (Docker, TypeScript, SQL). Con eso y el link que vence en 3 días, la semana del grupo demo
+calculada por el worker el día de la corrida SHALL tener al menos tres viñetas: `closing_soon`,
+`skill_demand:docker` con `count` 3 y `skill_demand:typescript` con `count` 2. Una segunda corrida NO SHALL duplicar
+habilidades.
+
+#### Scenario: El grupo demo tiene semana
+
+- **GIVEN** Mongo local sin datos demo y guards OK
+- **WHEN** se ejecuta `api:seed-demo` y después el worker calcula la semana en curso
+- **THEN** el documento del grupo demo SHALL tener las viñetas `closing_soon`, `skill_demand:docker` y
+  `skill_demand:typescript`, en ese orden relativo
+
+#### Scenario: Segunda corrida sin duplicados
+
+- **GIVEN** el seed ya aplicado
+- **WHEN** se vuelve a ejecutar `api:seed-demo`
+- **THEN** cada uno de los tres links SHALL tener sus habilidades una sola vez

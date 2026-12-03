@@ -73,13 +73,22 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+      // Los casos de móvil de `weekly-plan.spec.ts` y `group-weekly-brief.spec.ts` son solo del Pixel 7.
+      grepInvert: /@mobile-case/,
     },
     // Las personas invitadas usan el móvil (design D11): el camino crítico se ejecuta también en un Pixel 7 emulado
-    // (Chromium), y solo él; los demás specs siguen solo en escritorio.
+    // (Chromium), y con él los casos de móvil del plan semanal y de la semana del grupo; los demás specs siguen solo en escritorio.
     {
       name: 'mobile',
       use: { ...devices['Pixel 7'] },
-      testMatch: 'critical-path.spec.ts',
+      testMatch: [
+        'critical-path.spec.ts',
+        'weekly-plan.spec.ts',
+        'group-weekly-brief.spec.ts',
+        'auth-refresh-abort.spec.ts',
+      ],
+      // De `weekly-plan.spec.ts` y `group-weekly-brief.spec.ts` corre solo el caso de móvil: el de escritorio es de `chromium`.
+      grepInvert: /@desktop-case/,
     },
   ],
 });

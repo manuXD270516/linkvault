@@ -139,6 +139,15 @@ Al arrancar, antes de resolver la primera navegación, el SPA SHALL mostrar "Con
 máximo 10 segundos; si responde `200`, SHALL restaurar la sesión sin pedir credenciales, y si falla o se agota el tiempo
 SHALL continuar sin sesión, cancelar los reintentos pendientes y NO SHALL llamar a logout.
 
+Si se agota el tiempo con la petición de refresh ya enviada, el SPA NO SHALL cancelarla: SHALL dejar que termine para que
+el navegador aplique la cookie que traiga, SHALL ignorar el cuerpo de esa respuesta (la sesión sigue sin restaurar) y NO
+SHALL reintentar ni llamar a logout por ella. Mientras esa petición siga en vuelo, login, registro y refresh SHALL esperar
+a que termine, como máximo 5 segundos, y pasado ese tiempo SHALL cancelarla antes de enviar la suya.
+
+Si la persona recarga o navega con una carga completa mientras el refresh de la restauración está en vuelo, y la API
+llegó a rotar el refresh token sin que el navegador recibiera la respuesta, la carga siguiente dentro de los 10 segundos
+de esa rotación SHALL restaurar la sesión (la API reemite, `auth/sessions`) sin pasar por `/login` ni llamar a logout.
+
 En una ruta pública (`/oferta/:slug`) NO SHALL intentarse la restauración al arrancar: la página SHALL pintarse sin
 esperar a la API de sesión. Quien llega desde un chat, sin cookie de refresh, NO SHALL ver "Conectando…" ni esperar
 ningún tiempo de espera antes de ver la oferta. La sesión SHALL resolverse al navegar fuera de esa ruta, en el guard
@@ -149,6 +158,27 @@ que corresponda, y NO SHALL resolverse dentro del gesto de pulsar el CTA.
 - **GIVEN** un usuario con sesión
 - **WHEN** recarga la página en `/perfil`
 - **THEN** el SPA SHALL mostrar `/perfil` sin pasar por `/login`
+
+#### Scenario: Recarga con el refresh de la restauración en vuelo
+
+- **GIVEN** un usuario con sesión cuyo refresh de la restauración ya rotó en la API y cuya respuesta todavía no llegó
+- **WHEN** recarga la página en `/perfil` antes de recibir esa respuesta
+- **THEN** el SPA SHALL mostrar `/perfil` sin pasar por `/login`
+- **AND** NO SHALL llamarse a logout
+
+#### Scenario: Restauración agotada con la API lenta
+
+- **GIVEN** un usuario con sesión y una API que responde el refresh con `200` a los 12 segundos
+- **WHEN** se carga el SPA en `/perfil`
+- **THEN** el SPA SHALL mostrar `/login` a los 10 segundos sin cancelar la petición de refresh
+- **AND** al llegar la respuesta NO SHALL restaurar la sesión ni llamar a logout
+- **AND** una recarga posterior SHALL mostrar `/perfil` sin pasar por `/login`
+
+#### Scenario: Login tras una restauración agotada
+
+- **GIVEN** una restauración agotada cuya petición de refresh sigue en vuelo
+- **WHEN** el usuario envía el formulario de login
+- **THEN** la petición de login SHALL enviarse después de que termine la de refresh, o tras cancelarla a los 5 segundos
 
 #### Scenario: API sin respuesta al cargar
 
@@ -520,3 +550,43 @@ bloquear esa navegación.
 - **GIVEN** Ana autenticada en el SPA
 - **WHEN** abre el área de cuenta/perfil
 - **THEN** SHALL existir un enlace o entrada hacia preferencias de notificación
+
+### Requirement: Los avisos del cambio de contraseña no se acumulan
+
+El formulario "Cambiar la contraseña" de `/perfil` SHALL mostrar solo el resultado del **último** intento. Cada
+intento —también el que el propio SPA rechaza sin llamar a la API porque un campo no es válido— SHALL borrar antes el
+aviso de la API y la confirmación del intento anterior ("La contraseña actual no es correcta", "Contraseña cambiada…"
+o el error genérico). Editar los campos sin volver a enviar NO SHALL borrarlo.
+
+Los errores de "Contraseña actual" y "Nueva contraseña" SHALL ocupar el alto que necesiten y empujar lo que viene
+detrás (subíndice dinámico de Angular Material, `subscriptSizing="dynamic"`): un error de dos líneas NO SHALL montarse
+sobre otro texto.
+
+#### Scenario: Un intento inválido borra el aviso del anterior
+
+- **GIVEN** Ana en `/perfil` que intentó cambiar la contraseña con la actual equivocada y ve "La contraseña actual no
+  es correcta"
+- **WHEN** escribe la actual correcta y una nueva demasiado corta, y pulsa "Cambiar contraseña"
+- **THEN** SHALL ver "La nueva contraseña debe tener al menos 10 caracteres y no puede ser tu email"
+- **AND** NO SHALL ver "La contraseña actual no es correcta"
+- **AND** el SPA NO SHALL haber llamado a la API en ese intento
+
+#### Scenario: Un cambio anterior no convive con un error nuevo
+
+- **GIVEN** Ana que acaba de ver "Contraseña cambiada. Cerramos tu sesión en los demás dispositivos."
+- **WHEN** vuelve a enviar el formulario con la contraseña actual vacía
+- **THEN** NO SHALL ver "Contraseña cambiada…"
+- **AND** SHALL ver el error del campo "Contraseña actual"
+
+#### Scenario: Escribir no borra el aviso
+
+- **GIVEN** Ana que ve "La contraseña actual no es correcta"
+- **WHEN** cambia el texto de "Contraseña actual" sin enviar
+- **THEN** el aviso SHALL seguir visible hasta el siguiente envío
+
+#### Scenario: El error largo no se monta sobre otro texto
+
+- **GIVEN** Ana en `/perfil`
+- **WHEN** el campo "Nueva contraseña" muestra su error de longitud
+- **THEN** el subíndice de los campos "Contraseña actual" y "Nueva contraseña" SHALL ser dinámico
+- **AND** lo que viene detrás del campo SHALL quedar debajo del error, no encima
